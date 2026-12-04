@@ -44,6 +44,51 @@ MIN_IMAGE_BYTES = 6000          # skip icons, rules and spacer images
 MAX_IMAGE_SIDE = 1400           # downscale big magazine photos
 
 
+# Magazine layout roles, read from element names and class/id names
+ROLE_PATTERNS = [
+    ("skip",    re.compile(r"(^|[-_ ])(ad|ads|advert\w*|sponsor\w*|promo\w*|subscribe\w*|house-?ad)($|[-_ ])", re.I)),
+    ("pull",    re.compile(r"pull-?_?quote|pullout|pull-?out|callout|call-?out|big-?quote|blurb", re.I)),
+    ("sidebar", re.compile(r"side-?_?bar|boxout|box-?out|(^|[-_ ])aside($|[-_ ])|infobox|info-?box|panel", re.I)),
+]
+
+
+def layout_role(el):
+    """'skip' (ads), 'pull' (pull quote: shown, not read), 'sidebar' (read after the article) or None."""
+    for node in [el, *el.parents]:
+        if getattr(node, "name", None) in (None, "body", "html", "[document]"):
+            break
+        if node.name == "aside":
+            return "sidebar"
+        names = " ".join([*(node.get("class") or []), node.get("id") or "", node.get("epub:type") or ""])
+        if not names.strip():
+            continue
+        for role, rx in ROLE_PATTERNS:
+            if rx.search(names):
+                return role
+    return None
+
+
+def _norm(t):
+    return re.sub(r"[^a-z0-9 ]", "", re.sub(r"\s+", " ", t.lower())).strip()
+
+
+def arrange_layout(main, sidebars):
+    """Pull quotes that repeat the article's own words are shown but not read;
+    sidebars move to the end of the article under a label."""
+    texts = [_norm(p) for p in main if isinstance(p, str)]
+    out = []
+    for p in main:
+        if isinstance(p, str) and len(p) >= 60:
+            n = _norm(p)
+            if sum(1 for t in texts if n and n in t) > 1:  # appears inside a longer paragraph too
+                out.append({"quote": p}); continue
+        out.append(p)
+    if sidebars:
+        out.append({"label": "Sidebar"})
+        out += sidebars
+    return out
+
+
 def plen(p):
     """Characters of speech in a paragraph (image entries have none)."""
     return len(p) if isinstance(p, str) else 0
@@ -140,7 +185,7 @@ def load_epub(path):
         label = toc_by_base.get(Path(item.get_name()).name)
         if label and SKIP_TITLES.match(label.strip()):
             continue
-        paras, n_img = [], 0
+        paras, sidebars, n_img = [], [], 0
         doc_dir = posixpath.dirname(item.get_name())
         for el in soup.find_all(CONTAINERS + ["img", "image"]):
             if el.name in ("img", "image"):
@@ -156,16 +201,29 @@ def load_epub(path):
                     ext = {"image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "image/svg+xml": ".svg"}.get(mt, ".jpg")
                     images[href] = (f"img/{len(images):04}{ext}", data)
                 entry = {"img": images[href][0], "alt": (el.get("alt") or "").strip()[:300]}
-                if not paras or paras[-1] != entry:
-                    paras.append(entry); n_img += 1
+                role = layout_role(el)
+                if role == "skip":
+                    continue
+                dest = sidebars if role == "sidebar" else paras
+                if not dest or dest[-1] != entry:
+                    dest.append(entry); n_img += 1
                 continue
             # text: leaf blocks only (a div counts when it holds text directly and no blocks inside)
             if el.find(CONTAINERS):
                 continue
             t = re.sub(r"\s+", " ", el.get_text(" ")).strip()
             t = re.sub(r"\s+([,.;:!?’”)])", r"\1", t)
-            if t and not (paras and paras[-1] == t):
-                paras.append(t)
+            if not t:
+                continue
+            role = layout_role(el)
+            if role == "skip":
+                continue
+            if role == "pull":
+                paras.append({"quote": t}); continue
+            dest = sidebars if role == "sidebar" else paras
+            if not (dest and dest[-1] == t):
+                dest.append(t)
+        paras = arrange_layout(paras, sidebars)
         if not any(isinstance(p, str) for p in paras):
             body = soup.body.get_text("\n") if soup.body else ""
             paras += [re.sub(r"\s+", " ", p).strip() for p in body.split("\n") if p.strip()]
@@ -288,7 +346,7 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
     total_chars = max(1, sum(plen(p) for c in chs for p in c["paras"]))
     log(f"{title} - {author}: {len(chs)} chapters, {total_chars:,} characters, voice {voice}")
 
-    key = hashlib.sha1(f"{src.resolve()}|{src.stat().st_size}|{voice}|{speed}|v2".encode()).hexdigest()[:12]
+    key = hashlib.sha1(f"{src.resolve()}|{src.stat().st_size}|{voice}|{speed}|v3".encode()).hexdigest()[:12]
     work = CACHE / "work" / key
     work.mkdir(parents=True, exist_ok=True)
 
@@ -304,7 +362,9 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
         pieces, paras, n = [], [], 0
         for p in ch["paras"]:
             if not isinstance(p, str):
-                paras.append(p)  # inline image: shown in the text, nothing to read aloud
+                paras.append(p)  # image, pull quote or label: shown in the text, not read aloud
+                if "label" in p:  # breathing room before a sidebar
+                    gap = silence(GAP_CHAPTER * 0.6); pieces.append(gap); n += len(gap)
                 continue
             row = []
             for s in split_sentences(p):

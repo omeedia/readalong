@@ -73,6 +73,8 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
 #text h2:first-child{margin-top:.6em}
 #text p{margin:0 0 .85em}
 #text figure{margin:1.2em 0;text-align:center}
+#text blockquote.pull{margin:1.2em 0;padding:.2em 0 .2em 1em;border-left:3px solid var(--acc);font-style:italic;font-size:1.1em;color:var(--mute)}
+#text .sidelabel{margin:2.2em 0 .8em;padding-top:1em;border-top:1px solid var(--line);font:600 13px/1 Inter,sans-serif;letter-spacing:.02em;color:var(--acc)}
 #text figure img{max-width:100%;max-height:70vh;height:auto;border-radius:6px;background:var(--line);cursor:zoom-in}
 .lightbox{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.92);display:grid;place-items:center;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .lightbox img{max-width:100vw;max-height:100vh;object-fit:contain}
@@ -421,7 +423,7 @@ async function openBook(blob, opts = {}){
   let html = '';
   B.chapters.forEach((c, ci) => {
     html += `<h2 id="c${ci}">${esc(c.title)}</h2>`;
-    for (const para of c.paras) if (!Array.isArray(para)) { if (para && para.img) html += `<figure><img data-src="${esc(para.img)}" alt="${esc(para.alt || '')}" loading="lazy"></figure>`; } else html += '<p>' + para.map(([t, s, e]) => { const i = S.length; S.push({ s, e }); starts.push(s); chOf.push(ci);
+    for (const para of c.paras) if (!Array.isArray(para)) { if (para && para.img) html += `<figure><img data-src="${esc(para.img)}" alt="${esc(para.alt || '')}" loading="lazy"></figure>`; else if (para && para.quote) html += `<blockquote class="pull">${esc(para.quote)}</blockquote>`; else if (para && para.label) html += `<div class="sidelabel">${esc(para.label)}</div>`; } else html += '<p>' + para.map(([t, s, e]) => { const i = S.length; S.push({ s, e }); starts.push(s); chOf.push(ci);
       return `<span data-i="${i}">${esc(t)}</span>`; }).join(' ') + '</p>';
   });
   text.innerHTML = html; spans = [...text.querySelectorAll('span[data-i]')];
