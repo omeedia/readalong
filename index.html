@@ -72,6 +72,10 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
 #text h2{font:600 1.35em/1.15 Literata,Georgia,serif;margin:2.4em 0 1.1em;text-wrap:balance}
 #text h2:first-child{margin-top:.6em}
 #text p{margin:0 0 .85em}
+#text figure{margin:1.2em 0;text-align:center}
+#text figure img{max-width:100%;max-height:70vh;height:auto;border-radius:6px;background:var(--line);cursor:zoom-in}
+.lightbox{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.92);display:grid;place-items:center;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.lightbox img{max-width:100vw;max-height:100vh;object-fit:contain}
 #text span{border-radius:4px;transition:background-color .25s,color .25s;cursor:pointer}
 #text span.on{background:var(--mark);color:var(--markink);box-shadow:0 0 0 2px var(--mark);-webkit-box-decoration-break:clone;box-decoration-break:clone}
 #text span.from{text-decoration:underline 2px var(--acc);text-underline-offset:4px}
@@ -400,6 +404,7 @@ async function readZip(blob){
 }
 
 /* ======================= reader state ======================= */
+let imgURLs = [];
 let B = null, S = [], starts = [], chOf = [], spans = [], cur = -1, follow = true, readFrom = -1, bookId = '', coverURL = '';
 let sleepAt = 0, sleepEOC = false, lastSave = 0, userScrolledAt = 0;
 const RATES = [1, 1.1, 1.25, 1.5, 1.75, 2, 0.8, 0.9];
@@ -416,10 +421,15 @@ async function openBook(blob, opts = {}){
   let html = '';
   B.chapters.forEach((c, ci) => {
     html += `<h2 id="c${ci}">${esc(c.title)}</h2>`;
-    for (const para of c.paras) html += '<p>' + para.map(([t, s, e]) => { const i = S.length; S.push({ s, e }); starts.push(s); chOf.push(ci);
+    for (const para of c.paras) if (!Array.isArray(para)) { if (para && para.img) html += `<figure><img data-src="${esc(para.img)}" alt="${esc(para.alt || '')}" loading="lazy"></figure>`; } else html += '<p>' + para.map(([t, s, e]) => { const i = S.length; S.push({ s, e }); starts.push(s); chOf.push(ci);
       return `<span data-i="${i}">${esc(t)}</span>`; }).join(' ') + '</p>';
   });
   text.innerHTML = html; spans = [...text.querySelectorAll('span[data-i]')];
+  imgURLs.forEach(u => URL.revokeObjectURL(u)); imgURLs = [];
+  for (const im of text.querySelectorAll('img[data-src]')) { const blob = z[im.dataset.src];
+    if (!blob) { im.closest('figure').remove(); continue; }
+    const u = URL.createObjectURL(blob.type ? blob : blob.slice(0, blob.size, /\.png$/i.test(im.dataset.src) ? 'image/png' : /\.gif$/i.test(im.dataset.src) ? 'image/gif' : /\.svg$/i.test(im.dataset.src) ? 'image/svg+xml' : 'image/jpeg'));
+    imgURLs.push(u); im.src = u; im.onclick = () => openImage(u); }
   if (coverURL) URL.revokeObjectURL(coverURL);
   coverURL = z['cover.jpg'] ? URL.createObjectURL(z['cover.jpg']) : '';
   au.src = URL.createObjectURL(z['audio.m4a']);
@@ -645,6 +655,8 @@ if ('mediaSession' in navigator) {
   h('seekto', d => { au.currentTime = d.seekTime; });
 }
 
+function openImage(u){ const d = document.createElement('div'); d.className = 'lightbox'; d.innerHTML = '<img alt="">'; d.firstChild.src = u;
+  d.onclick = () => d.remove(); document.body.append(d); }
 /* ======================= sheets ======================= */
 const sheet = (html, bind) => { $('#sheetIn').innerHTML = html; $('#sheet').hidden = false; bind?.($('#sheetIn')); };
 $('#sheet').onclick = e => { if (e.target.id === 'sheet') $('#sheet').hidden = true; };

@@ -22,7 +22,7 @@ Usage (with uv installed):
 Progress is cached per chapter, so if it gets interrupted, run the same command again
 and it picks up where it left off.
 """
-import argparse, hashlib, io, json, os, re, sys, time, urllib.request, warnings, zipfile
+import argparse, posixpath, hashlib, io, json, os, re, sys, time, urllib.request, warnings, zipfile
 from pathlib import Path
 
 import numpy as np
@@ -38,7 +38,31 @@ GAP_SENT, GAP_PARA, GAP_CHAPTER = 0.18, 0.45, 1.4
 SKIP_TITLES = re.compile(r"^(cover|title( page)?|copyright( page)?|contents|table of contents|also by\b.*|"
                          r"books by\b.*|praise for\b.*|about the (author|authors|publisher)\b.*|"
                          r"next reads?|what.s next.*|newsletter.*|sign up.*)$", re.I)
-BLOCKS = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "dd", "dt"]
+BLOCKS = ["p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "dd", "dt", "figcaption", "caption"]
+CONTAINERS = BLOCKS + ["div", "section", "article", "figure", "table"]
+MIN_IMAGE_BYTES = 6000          # skip icons, rules and spacer images
+MAX_IMAGE_SIDE = 1400           # downscale big magazine photos
+
+
+def plen(p):
+    """Characters of speech in a paragraph (image entries have none)."""
+    return len(p) if isinstance(p, str) else 0
+
+
+def shrink_image(data, media_type):
+    try:
+        from PIL import Image
+        import io
+        im = Image.open(io.BytesIO(data))
+        if max(im.size) <= MAX_IMAGE_SIDE and len(data) < 600_000:
+            return data, media_type
+        im.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
+        b = io.BytesIO()
+        if im.mode in ("RGBA", "LA", "P") and "png" in media_type:
+            im.save(b, "PNG", optimize=True); return b.getvalue(), "image/png"
+        im.convert("RGB").save(b, "JPEG", quality=82); return b.getvalue(), "image/jpeg"
+    except Exception:
+        return data, media_type
 
 
 # ---------------------------------------------------------------- EPUB -> text
@@ -105,7 +129,7 @@ def load_epub(path):
 
     cover = find_cover(path, book)
 
-    chapters = []
+    chapters, images = [], {}
     for idref, _ in book.spine:
         item = book.get_item_with_id(idref)
         if item is None or item.get_type() != ebooklib.ITEM_DOCUMENT:
@@ -116,19 +140,37 @@ def load_epub(path):
         label = toc_by_base.get(Path(item.get_name()).name)
         if label and SKIP_TITLES.match(label.strip()):
             continue
-        paras = []
-        for el in soup.find_all(BLOCKS):
-            if el.find(BLOCKS):  # only leaf blocks, avoid double text
+        paras, n_img = [], 0
+        doc_dir = posixpath.dirname(item.get_name())
+        for el in soup.find_all(CONTAINERS + ["img", "image"]):
+            if el.name in ("img", "image"):
+                src = el.get("src") or el.get("xlink:href") or el.get("href")
+                if not src or src.startswith("data:"):
+                    continue
+                href = posixpath.normpath(posixpath.join(doc_dir, src.split("#")[0]))
+                img = book.get_item_with_href(href)
+                if img is None or len(img.get_content()) < MIN_IMAGE_BYTES:
+                    continue
+                if href not in images:
+                    data, mt = shrink_image(img.get_content(), img.media_type or "image/jpeg")
+                    ext = {"image/png": ".png", "image/gif": ".gif", "image/webp": ".webp", "image/svg+xml": ".svg"}.get(mt, ".jpg")
+                    images[href] = (f"img/{len(images):04}{ext}", data)
+                entry = {"img": images[href][0], "alt": (el.get("alt") or "").strip()[:300]}
+                if not paras or paras[-1] != entry:
+                    paras.append(entry); n_img += 1
+                continue
+            # text: leaf blocks only (a div counts when it holds text directly and no blocks inside)
+            if el.find(CONTAINERS):
                 continue
             t = re.sub(r"\s+", " ", el.get_text(" ")).strip()
             t = re.sub(r"\s+([,.;:!?’”)])", r"\1", t)
-            if t:
+            if t and not (paras and paras[-1] == t):
                 paras.append(t)
-        if not paras:
+        if not any(isinstance(p, str) for p in paras):
             body = soup.body.get_text("\n") if soup.body else ""
-            paras = [re.sub(r"\s+", " ", p).strip() for p in body.split("\n") if p.strip()]
-        size = sum(len(p) for p in paras)
-        if size < 40 or (not label and size < 300):
+            paras += [re.sub(r"\s+", " ", p).strip() for p in body.split("\n") if p.strip()]
+        size = sum(plen(p) for p in paras)
+        if (size < 40 and not (n_img and label)) or (not label and size < 300):
             continue
         chapters.append({"title": label or "", "paras": paras})
 
@@ -138,7 +180,7 @@ def load_epub(path):
         n += 1
         if not ch["title"]:
             ch["title"] = f"Chapter {n}"
-    return title, author, cover, chapters
+    return title, author, cover, chapters, {name: data for name, data in images.values()}
 
 
 _ABBR = r"(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|e\.g|i\.e|Mt|No|Vol|Fig|Inc|Ltd|Co)"
@@ -238,15 +280,15 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
     """Convert an EPUB to a .readalong.zip. progress(fraction, message) is called after each chapter.
     Returns (out_path, book_dict, cover_bytes)."""
     src = Path(src).expanduser()
-    title, author, cover, chs = load_epub(src)
+    title, author, cover, chs, images = load_epub(src)
     sel = parse_range(chapters, len(chs))
     chs = [chs[i] for i in sel]
     if not chs:
         raise ValueError("No readable chapters found in this EPUB")
-    total_chars = sum(len(p) for c in chs for p in c["paras"])
+    total_chars = max(1, sum(plen(p) for c in chs for p in c["paras"]))
     log(f"{title} - {author}: {len(chs)} chapters, {total_chars:,} characters, voice {voice}")
 
-    key = hashlib.sha1(f"{src.resolve()}|{src.stat().st_size}|{voice}|{speed}|v1".encode()).hexdigest()[:12]
+    key = hashlib.sha1(f"{src.resolve()}|{src.stat().st_size}|{voice}|{speed}|v2".encode()).hexdigest()[:12]
     work = CACHE / "work" / key
     work.mkdir(parents=True, exist_ok=True)
 
@@ -255,12 +297,15 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
     for ci, ch in enumerate(chs):
         cid = sel[ci]
         f_pcm, f_js = work / f"ch{cid:04}.f32", work / f"ch{cid:04}.json"
-        chars = sum(len(p) for p in ch["paras"])
+        chars = sum(plen(p) for p in ch["paras"])
         if f_pcm.exists() and f_js.exists():
             done_chars += chars
             continue
         pieces, paras, n = [], [], 0
         for p in ch["paras"]:
+            if not isinstance(p, str):
+                paras.append(p)  # inline image: shown in the text, nothing to read aloud
+                continue
             row = []
             for s in split_sentences(p):
                 audio = synth(kokoro, s, voice, speed)
@@ -289,6 +334,8 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
         js = json.loads((work / f"ch{cid:04}.json").read_text())
         ch = {"title": js["title"], "start": round(offset / SR, 3), "paras": []}
         for row in js["paras"]:
+            if isinstance(row, dict):
+                ch["paras"].append(row); continue
             ch["paras"].append([[s, round((offset + st) / SR, 3), round((offset + st + ln) / SR, 3)]
                                 for s, st, ln in row])
         book["chapters"].append(ch)
@@ -306,6 +353,9 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
         z.writestr("book.json", json.dumps(book, ensure_ascii=False, separators=(",", ":")))
         if cover:
             z.writestr("cover.jpg", cover)
+        used = {p["img"] for c in book["chapters"] for p in c["paras"] if isinstance(p, dict)}
+        for name in sorted(used):
+            z.writestr(name, images[name])
         z.write(m4a, "audio.m4a")
     tmp.rename(out)
     h, m = divmod(int(book["duration"] / 60), 60)
@@ -332,7 +382,7 @@ def main():
         ap.error("give an EPUB file")
     if a.list_chapters:
         for i, c in enumerate(load_epub(Path(a.epub).expanduser())[3], 1):
-            print(f"{i:3}  {c['title'][:50]:50}  {sum(map(len, c['paras'])):>7} chars")
+            print(f"{i:3}  {c['title'][:50]:50}  {sum(map(plen, c['paras'])):>7} chars")
         return
     convert(a.epub, a.out, a.voice, a.speed, a.chapters)
 
