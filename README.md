@@ -11,4 +11,6 @@ No books, Drive data, reading positions or credentials live in this repository.
 
 **Want to contribute an improvement?** Open a pull request from your fork. Keep your own settings (`config.js`) out of it.
 
+See [CHANGELOG.md](CHANGELOG.md) for what's new.
+
 License: MIT

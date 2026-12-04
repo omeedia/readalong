@@ -1,0 +1,38 @@
+# Changelog
+
+What changed for people using ReadAlong, newest first. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
+
+## 2026-12-04
+
+### Added
+- **Original layout view (app + converter).** You can now read the publisher's own pages, with their typography, drop caps, image placement and styles, while the voice reads along: the current sentence is highlighted in place, and tapping a sentence jumps the audio there. Switch views under **Aa › Layout**. Magazines open in Original by default, and night mode darkens the pages while keeping photos in true color.
+- **Inline images (app + converter).** Pictures appear where they belong in the text, and you can tap one to see it full screen. Photo credits are shown under the picture but not read aloud.
+- **Magazine handling (converter).** Pull quotes are shown but not read twice. Sidebars are read at the end of their article under a "Sidebar" label. Labeled ads and masthead pages are skipped. Article titles come from each page's headline.
+- **Upgrades for books you already converted (converter).** Older books get pictures and the Original layout added automatically, with no audio regenerated. The app shows "Pictures added · tap to update", and your place and highlights carry over.
+- **Auto-update (converter).** The Mac checks the repo for a newer converter each run and installs it if it passes a basic check. To turn it off, add `"auto_update": false` to `~/ReadAlong/config.json`.
+
+## 2026-12-03
+
+### Added
+- **Highlights (app).** Press and hold a sentence, tap more sentences to extend the selection, then save it. You can also highlight the sentence being read while listening. Highlights appear in a per-book list with jump-to, remove and Copy all, and sync across devices through Drive.
+- **Book covers (app + converter).** Covers show in the library before a book is downloaded. When an EPUB has no usable cover, the app looks one up on Open Library (only the title and author are sent).
+- **Sharing (repo).** One settings file per copy (`config.js`), a choice of Drive access level for personal Gmail accounts, a setup guide (`SETUP.md`) that Claude can follow, and an MIT license.
+
+### Changed
+- **Converter about 3× faster.** It now runs at normal priority, so macOS uses the Mac's faster cores.
+- **Cleaner titles (app).** Messy download filenames display as the book's title, and "Author, First" names display as "First Author".
+- **Less clutter read aloud (converter).** Pages like "Also by", "Praise for" and "About the Author" are no longer read.
+- **App updates arrive on the next open** instead of after the browser's cache expires.
+
+### Fixed
+- **Installer:** no longer fails with "Bootstrap failed: 5" when the converter is busy.
+- **Chapter list:** times line up when chapter names are long.
+
+## 2026-12-02
+
+### Added
+- **First release.** A read-along web app (GitHub Pages) with sentence highlighting, speed control, a sleep timer, lock-screen controls and offline playback. Reading position syncs through Google Drive. A Mac converter turns DRM-free EPUBs dropped into `ReadAlong/Inbox` into read-along books using the open-source Kokoro voice.
+
+### Changed
+- **Kept out of search engines.** The app asks search engines not to list it.
+- **"Open file" button removed.** All books now come through Drive.
