@@ -73,6 +73,8 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
 #text h2:first-child{margin-top:.6em}
 #text p{margin:0 0 .85em}
 #text figure{margin:1.2em 0;text-align:center}
+#orig{padding:12px 0 calc(env(safe-area-inset-bottom) + 220px)}
+#orig .ochap{display:block;margin:0 auto 18px;max-width:46em}
 #text blockquote.pull{margin:1.2em 0;padding:.2em 0 .2em 1em;border-left:3px solid var(--acc);font-style:italic;font-size:1.1em;color:var(--mute)}
 #text .sidelabel{margin:2.2em 0 .8em;padding-top:1em;border-top:1px solid var(--line);font:600 13px/1 Inter,sans-serif;letter-spacing:.02em;color:var(--acc)}
 #text figure img{max-width:100%;max-height:70vh;height:auto;border-radius:6px;background:var(--line);cursor:zoom-in}
@@ -134,6 +136,7 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
     <button class="ghost" id="aa" aria-label="Text size and sleep timer"><svg viewBox="0 0 24 24"><path d="M3 19 8.2 5h1.6L15 19h-2.2l-1.3-3.6H6.5L5.2 19zm4.2-5.5h3.6L9 8.3zM16 19l3-8h1.4l3 8h-1.7l-.7-2h-2.6l-.7 2zm2.9-3.4h1.6l-.8-2.4z"/></svg></button>
   </header>
   <article id="text"></article>
+  <div id="orig" hidden></div>
   <button id="back" hidden>Back to audio</button>
   <div id="selbar" hidden><small id="selinfo">Tap more sentences to extend</small><button id="selsave">Highlight</button><button id="selcancel">Cancel</button></div>
   <footer id="dock"><div class="dk">
@@ -423,7 +426,7 @@ async function openBook(blob, opts = {}){
   let html = '';
   B.chapters.forEach((c, ci) => {
     html += `<h2 id="c${ci}">${esc(c.title)}</h2>`;
-    for (const para of c.paras) if (!Array.isArray(para)) { if (para && para.img) html += `<figure><img data-src="${esc(para.img)}" alt="${esc(para.alt || '')}" loading="lazy"></figure>`; else if (para && para.quote) html += `<blockquote class="pull">${esc(para.quote)}</blockquote>`; else if (para && para.label) html += `<div class="sidelabel">${esc(para.label)}</div>`; } else html += '<p>' + para.map(([t, s, e]) => { const i = S.length; S.push({ s, e }); starts.push(s); chOf.push(ci);
+    for (const para of c.paras) if (!Array.isArray(para)) { if (para && para.img) html += `<figure><img data-src="${esc(para.img)}" alt="${esc(para.alt || '')}" loading="lazy"></figure>`; else if (para && para.quote) html += `<blockquote class="pull">${esc(para.quote)}</blockquote>`; else if (para && para.label) html += `<div class="sidelabel">${esc(para.label)}</div>`; } else html += '<p>' + para.map(([t, s, e]) => { const i = S.length; S.push({ s, e, t }); starts.push(s); chOf.push(ci);
       return `<span data-i="${i}">${esc(t)}</span>`; }).join(' ') + '</p>';
   });
   text.innerHTML = html; spans = [...text.querySelectorAll('span[data-i]')];
@@ -432,6 +435,8 @@ async function openBook(blob, opts = {}){
     if (!blob) { im.closest('figure').remove(); continue; }
     const u = URL.createObjectURL(blob.type ? blob : blob.slice(0, blob.size, /\.png$/i.test(im.dataset.src) ? 'image/png' : /\.gif$/i.test(im.dataset.src) ? 'image/gif' : /\.svg$/i.test(im.dataset.src) ? 'image/svg+xml' : 'image/jpeg'));
     imgURLs.push(u); im.src = u; im.onclick = () => openImage(u); }
+  cleanSpans = spans; await buildOriginal(z);
+  setView(store.get('view:' + bookId, B.layout?.original && B.layout?.magazine ? 'original' : 'clean'), true);
   if (coverURL) URL.revokeObjectURL(coverURL);
   coverURL = z['cover.jpg'] ? URL.createObjectURL(z['cover.jpg']) : '';
   au.src = URL.createObjectURL(z['audio.m4a']);
@@ -531,10 +536,57 @@ $('#home').onclick = () => { sel = null; paintSel(); au.pause(); savePos(au.curr
 let confirmSheet = () => sheet(`<h3>${esc(store.get('email') || 'Account')}</h3><div class="opts"><button id="so">Sign out</button></div>`,
   el => el.querySelector('#so').onclick = () => { store.set('tok', null); store.set('email', null); store.set('folders', null); $('#sheet').hidden = true; remote = []; refresh(); });
 
+/* ======================= original layout: the publisher's own pages in shadow roots ======================= */
+let cleanSpans = [], origSpans = [], origGroups = [], origURLs = [], view = 'clean';
+const ORIG_BASE = `:host{display:block}
+.paper{background:#fff;color:#111;padding:22px 20px 28px;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.08);font-size:calc(var(--fs) * .85);overflow-wrap:anywhere}
+.paper img,.paper svg,.paper video{max-width:100%;height:auto}
+.paper table{max-width:100%}
+.rs{border-radius:3px;cursor:pointer;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.rs.on{background:#eef59a;box-shadow:0 0 0 2px #eef59a;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.rs.hl{background:#d6e9ff}.rs.hl.on{background:#eef59a}
+.rs.sel{background:#2f5d50;color:#fff}
+.rs.from{text-decoration:underline 2px #2f5d50;text-underline-offset:4px}
+@media (prefers-color-scheme:dark){.paper{filter:invert(.9) hue-rotate(180deg)}.paper img,.paper svg,.paper video{filter:invert(1) hue-rotate(180deg)}}`;
+async function buildOriginal(z){
+  const host = $('#orig'); host.innerHTML = ''; origSpans = []; origGroups = [];
+  origURLs.forEach(u => URL.revokeObjectURL(u)); origURLs = [];
+  if (!B.layout?.original) return;
+  const urls = {}, mime = n => /\.css$/i.test(n) ? 'text/css' : /\.png$/i.test(n) ? 'image/png' : /\.gif$/i.test(n) ? 'image/gif' : /\.svg$/i.test(n) ? 'image/svg+xml' : /\.(otf|ttf|woff2?)$/i.test(n) ? 'font/' + n.split('.').pop().toLowerCase() : /\.jpe?g$/i.test(n) ? 'image/jpeg' : 'application/octet-stream';
+  const urlFor = n => { if (urls[n]) return urls[n]; const b = z[n]; if (!b) return ''; const u = URL.createObjectURL(b.slice(0, b.size, mime(n))); origURLs.push(u); return urls[n] = u; };
+  const fix = txt => txt.replace(/zip:(orig\/[^"')\s]+)/g, (m, n) => urlFor(n) || 'about:blank');
+  const cssCache = {};
+  for (const [ci, c] of B.chapters.entries()) {
+    if (!c.orig || !z[c.orig.html]) continue;
+    const div = document.createElement('section'); div.className = 'ochap'; div.id = 'oc' + ci; div.dataset.c = ci;
+    const root = div.attachShadow({ mode: 'open' });
+    let css = '';
+    for (const n of c.orig.css || []) { if (!(n in cssCache)) cssCache[n] = z[n] ? fix(await z[n].text()) : ''; css += cssCache[n] + '\n'; }
+    root.innerHTML = `<style>${css}\n${fix(c.orig.style || '')}</style><style>${ORIG_BASE}</style><div class="paper">${fix(await z[c.orig.html].text())}</div>`;
+    for (const sp of root.querySelectorAll('.rs[data-i]')) { const i = +sp.dataset.i; (origGroups[i] ||= []).push(sp); if (!origSpans[i]) origSpans[i] = sp; }
+    for (const im of root.querySelectorAll('img')) im.addEventListener('click', () => openImage(im.src));
+    bindReadingEvents(root);
+    host.append(div);
+  }
+  for (let i = 0; i < S.length; i++) if (!origSpans[i]) origSpans[i] = origSpans[i - 1] || null;
+}
+const group = i => view === 'original' ? (origGroups[i] || []) : (cleanSpans[i] ? [cleanSpans[i]] : []);
+const setCls = (i, c, on) => { for (const el of group(i)) el.classList.toggle(c, on); };
+const chapterEl = c => document.getElementById((view === 'original' ? 'oc' : 'c') + c) || document.getElementById('c' + c);
+function setView(v, quiet){
+  if (v === 'original' && !B.layout?.original) v = 'clean';
+  for (let i = 0; i < S.length; i++) for (const c of ['on', 'hl', 'sel', 'from']) setCls(i, c, false);
+  view = v; store.set('view:' + bookId, v);
+  text.hidden = v === 'original'; $('#orig').hidden = v !== 'original';
+  spans = v === 'original' ? origSpans.map((x, i) => x || cleanSpans[i]) : cleanSpans;
+  const keep = cur; cur = -1; paintHighlights(); paintSel();
+  if (keep >= 0) { mark(keep, true); if (!quiet) requestAnimationFrame(() => scrollToIdx(keep, false)); }
+}
+
 /* ======================= highlighting & scrolling ======================= */
 function mark(i, quiet){
   if (i === cur) return;
-  spans[cur]?.classList.remove('on'); cur = i; spans[cur]?.classList.add('on');
+  if (cur >= 0) setCls(cur, 'on', false); cur = i; setCls(cur, 'on', true);
   if (!quiet && follow && !document.hidden) scrollToIdx(i, true);
   const c = chOf[i] ?? 0; if ($('#chbtn').dataset.c != c) { $('#chbtn').dataset.c = c; $('#chbtn').textContent = B.chapters[c].title; updateMeta(); }
 }
@@ -552,18 +604,19 @@ function firstVisible(){
 const userScroll = () => { if (!B || $('#reader').hidden) return; userScrolledAt = Date.now(); if (!au.paused) { follow = false; $('#back').hidden = false; } };
 addEventListener('touchmove', userScroll, { passive: true }); addEventListener('wheel', userScroll, { passive: true });
 addEventListener('scroll', () => { if (!B || $('#reader').hidden || !au.paused || Date.now() - userScrolledAt > 2500) return;
-  spans[readFrom]?.classList.remove('from'); readFrom = firstVisible();
-  if (Math.abs(readFrom - cur) > 2) { spans[readFrom].classList.add('from'); $('#play').setAttribute('aria-label', 'Play from here'); } else readFrom = -1;
+  if (readFrom >= 0) setCls(readFrom, 'from', false); readFrom = firstVisible();
+  if (Math.abs(readFrom - cur) > 2) { setCls(readFrom, 'from', true); $('#play').setAttribute('aria-label', 'Play from here'); } else readFrom = -1;
   savePos(starts[readFrom >= 0 ? readFrom : cur]); }, { passive: true });
 $('#back').onclick = () => { follow = true; $('#back').hidden = true; scrollToIdx(cur, true); };
 /* ---------- highlights: long-press a sentence, tap more to extend, then Highlight ---------- */
 let sel = null, pressT = 0, pressXY = null, justPressed = false;
 function paintHighlights(){
-  for (const sp of text.querySelectorAll('span.hl')) sp.classList.remove('hl');
-  for (const h of Object.values(hlGet(bookId))) if (h && !h.del && Number.isInteger(h.s)) for (let i = h.s; i <= h.e && i < spans.length; i++) spans[i].classList.add('hl');
+  for (let i = 0; i < S.length; i++) setCls(i, 'hl', false);
+  for (const h of Object.values(hlGet(bookId))) if (h && !h.del && Number.isInteger(h.s)) for (let i = h.s; i <= h.e && i < S.length; i++) setCls(i, 'hl', true);
 }
-function paintSel(){ for (const sp of text.querySelectorAll('span.sel')) sp.classList.remove('sel');
-  if (sel) for (let i = sel.a; i <= sel.b; i++) spans[i].classList.add('sel');
+let lastSel = null;
+function paintSel(){ if (lastSel) for (let i = lastSel.a; i <= lastSel.b; i++) setCls(i, 'sel', false);
+  if (sel) for (let i = sel.a; i <= sel.b; i++) setCls(i, 'sel', true); lastSel = sel ? { ...sel } : null;
   $('#selbar').hidden = !sel; }
 function addHighlight(a, b){
   const h = hlGet(bookId), k = a + '-' + b;
@@ -573,21 +626,28 @@ function addHighlight(a, b){
 function removeHighlight(k){ const h = hlGet(bookId); if (h[k]) { h[k] = { ...h[k], del: true, at: Date.now() }; store.set('hl:' + bookId, h); paintHighlights(); pushHighlights(); } }
 let toastT = 0; function toast(m){ let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.append(t); }
   t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 1600); }
-text.addEventListener('touchstart', e => { const sp = e.target.closest('span[data-i]'); if (!sp || sel) return;
+function bindReadingEvents(target){
+target.addEventListener('touchstart', e => { const sp = e.target.closest('span[data-i]'); if (!sp || sel) return;
   pressXY = [e.touches[0].clientX, e.touches[0].clientY];
   pressT = setTimeout(() => { justPressed = true; const i = +sp.dataset.i; sel = { a: i, b: i, anchor: i }; paintSel(); navigator.vibrate?.(10); }, 450); }, { passive: true });
-text.addEventListener('touchmove', e => { if (!pressXY) return; const t = e.touches[0];
+target.addEventListener('touchmove', e => { if (!pressXY) return; const t = e.touches[0];
   if (Math.hypot(t.clientX - pressXY[0], t.clientY - pressXY[1]) > 10) { clearTimeout(pressT); pressXY = null; } }, { passive: true });
-text.addEventListener('touchend', () => { clearTimeout(pressT); pressXY = null; }, { passive: true });
-text.addEventListener('contextmenu', e => { const sp = e.target.closest('span[data-i]'); if (!sp) return; e.preventDefault();
+target.addEventListener('touchend', () => { clearTimeout(pressT); pressXY = null; }, { passive: true });
+target.addEventListener('contextmenu', e => { const sp = e.target.closest('span[data-i]'); if (!sp) return; e.preventDefault();
   if (!sel) { const i = +sp.dataset.i; sel = { a: i, b: i, anchor: i }; paintSel(); justPressed = true; } });
+target.addEventListener('click', e => { const sp = e.target.closest('span[data-i]'); if (!sp) return;
+  if (justPressed) { justPressed = false; return; }
+  if (sel) { const i = +sp.dataset.i; sel.a = Math.min(sel.anchor, i); sel.b = Math.max(sel.anchor, i); paintSel(); return; }
+  const i = +sp.dataset.i; clearFrom(); au.currentTime = starts[i] + 0.01; follow = true; $('#back').hidden = true; mark(i, true); savePos(starts[i]); });
+}
+bindReadingEvents(text);
 $('#selsave').onclick = () => { if (sel) addHighlight(sel.a, sel.b); sel = null; paintSel(); };
 $('#selcancel').onclick = () => { sel = null; paintSel(); };
 $('#hlnow').onclick = () => { if (!B) return; const i = idxAt(au.currentTime); addHighlight(i, i); };
 $('#hlbtn').onclick = hlSheet;
 function hlSheet(){
   const items = Object.entries(hlGet(bookId)).filter(([, h]) => h && !h.del && Number.isInteger(h.s) && h.s < spans.length).sort((x, y) => x[1].s - y[1].s);
-  const textOf = h => spans.slice(h.s, h.e + 1).map(x => x.textContent).join(' ');
+  const textOf = h => S.slice(h.s, h.e + 1).map(x => x.t).join(' ');
   sheet(`<h3>Highlights</h3>${items.length ? `<div class="opts"><button id="hlcopy">Copy all</button></div>` : '<p style="margin:6px;color:var(--mute)">Press and hold a sentence to highlight it, or tap the marker button while listening.</p>'}
     <div>${items.map(([k, h]) => `<div class="hlitem"><button class="go" data-s="${h.s}"><small>${esc(B.chapters[chOf[h.s]]?.title || '')}</small>${esc(textOf(h))}</button><button class="ghost" data-rm="${esc(k)}" aria-label="Remove highlight">✕</button></div>`).join('')}</div>`,
     el => el.onclick = async e => {
@@ -597,11 +657,7 @@ function hlSheet(){
       const go = e.target.closest('[data-s]'); if (!go) return; const i = +go.dataset.s;
       $('#sheet').hidden = true; clearFrom(); au.currentTime = starts[i] + 0.01; follow = true; mark(i, true); scrollToIdx(i, false); savePos(starts[i]); tick(); });
 }
-text.addEventListener('click', e => { const sp = e.target.closest('span[data-i]'); if (!sp) return;
-  if (justPressed) { justPressed = false; return; }
-  if (sel) { const i = +sp.dataset.i; sel.a = Math.min(sel.anchor, i); sel.b = Math.max(sel.anchor, i); paintSel(); return; }
-  const i = +sp.dataset.i; clearFrom(); au.currentTime = starts[i] + 0.01; follow = true; $('#back').hidden = true; mark(i, true); savePos(starts[i]); });
-const clearFrom = () => { spans[readFrom]?.classList.remove('from'); readFrom = -1; $('#play').setAttribute('aria-label', au.paused ? 'Play' : 'Pause'); };
+const clearFrom = () => { if (readFrom >= 0) setCls(readFrom, 'from', false); readFrom = -1; $('#play').setAttribute('aria-label', au.paused ? 'Play' : 'Pause'); };
 
 /* ======================= player ======================= */
 const PLAY = '<path d="M8 5v14l11-7z"/>', PAUSE = '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>';
@@ -669,14 +725,15 @@ $('#chbtn').onclick = () => { const cc = chOf[cur] ?? 0;
     el => { el.querySelector('.cur')?.scrollIntoView({ block: 'center' });
       el.onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const c = +b.dataset.c;
         au.currentTime = chStart(c) + 0.01; clearFrom(); follow = true; $('#sheet').hidden = true; mark(idxAt(chStart(c) + 0.01), true);
-        document.getElementById('c' + c).scrollIntoView(); scrollBy(0, -$('#top').offsetHeight - 10); savePos(chStart(c)); tick(); }; }); };
+        chapterEl(c).scrollIntoView(); scrollBy(0, -$('#top').offsetHeight - 10); savePos(chStart(c)); tick(); }; }); };
 const SIZES = [17, 19, 20, 22, 25];
 function settingsSheet(){
   const fs = store.get('fs', 20);
-  sheet(`<h3>Text size</h3><div class="opts">${SIZES.map(s => `<button data-fs="${s}" class="${s === fs ? 'cur' : ''}" style="font-family:Literata,serif;font-size:${s - 3}px">Aa</button>`).join('')}</div>
+  sheet(`${B?.layout?.original ? `<h3>Layout</h3><div class="opts"><button data-view="clean" class="${view === 'clean' ? 'cur' : ''}">Clean</button><button data-view="original" class="${view === 'original' ? 'cur' : ''}">Original</button></div>` : ''}<h3>Text size</h3><div class="opts">${SIZES.map(s => `<button data-fs="${s}" class="${s === fs ? 'cur' : ''}" style="font-family:Literata,serif;font-size:${s - 3}px">Aa</button>`).join('')}</div>
     <h3>Sleep timer</h3><div class="opts">${[['Off', 0], ['15 min', 15], ['30 min', 30], ['45 min', 45], ['End of chapter', -1]].map(([l, m]) =>
       `<button data-sl="${m}" class="${(m === 0 && !sleepAt && !sleepEOC) || (m === -1 && sleepEOC) ? 'cur' : ''}">${l}</button>`).join('')}</div>`,
     el => el.onclick = e => { const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.view) { setView(b.dataset.view); settingsSheet(); return; }
       if (b.dataset.fs) { const anchor = cur; store.set('fs', +b.dataset.fs); document.documentElement.style.setProperty('--fs', b.dataset.fs + 'px'); scrollToIdx(anchor, false); }
       if (b.dataset.sl != null) { const m = +b.dataset.sl; sleepEOC = m === -1; sleepAt = m > 0 ? Date.now() + m * 60000 : 0; tick(); $('#sheet').hidden = true; return; }
       settingsSheet(); });

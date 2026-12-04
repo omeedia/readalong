@@ -230,7 +230,7 @@ def load_epub(path):
         size = sum(plen(p) for p in paras)
         if (size < 40 and not (n_img and label)) or (not label and size < 300):
             continue
-        chapters.append({"title": label or "", "paras": paras})
+        chapters.append({"title": label or "", "paras": paras, "doc": item.get_name()})
 
     # number untitled chapters
     n = 0
@@ -408,9 +408,16 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
     log("Encoding audio...")
     encode_aac((np.fromfile(work / f"ch{cid:04}.f32", dtype=np.float32) for cid in sel), m4a)
 
+    try:
+        orig_files = build_original(src, book, [c.get("doc") for c in chs], log=log)
+    except Exception as e:
+        log("Original layout skipped:", e); orig_files = {}
+
     tmp = out.with_name(out.name + ".part")
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
         z.writestr("book.json", json.dumps(book, ensure_ascii=False, separators=(",", ":")))
+        for name, data in orig_files.items():
+            z.writestr(name, data)
         if cover:
             z.writestr("cover.jpg", cover)
         used = {p["img"] for c in book["chapters"] for p in c["paras"] if isinstance(p, dict)}
@@ -421,6 +428,188 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
     h, m = divmod(int(book["duration"] / 60), 60)
     log(f"Done: {out}  ({h}h {m}m of audio, {out.stat().st_size / 1e6:.0f} MB)")
     return out, book, cover, work
+
+
+# ---------------------------------------------------------------- original layout
+# Keeps the publisher's own pages and styles, with every spoken sentence wrapped in
+# <span class="rs" data-i="N">, so the app can show the original design and still highlight along.
+ORIG_DIR = "orig/"
+DROP_TAGS = ["script", "iframe", "object", "embed", "form", "input", "button", "noscript", "audio", "video"]
+
+
+def _epub_manifest(z):
+    from bs4 import BeautifulSoup
+    cont = z.read("META-INF/container.xml").decode("utf-8", "ignore")
+    opf = re.search(r'full-path="([^"]+)"', cont).group(1)
+    x = BeautifulSoup(z.read(opf), "xml")
+    base = posixpath.dirname(opf)
+    man = {}
+    for it in x.find_all("item"):
+        man[it.get("id")] = (posixpath.normpath(posixpath.join(base, it.get("href", ""))), it.get("media-type", ""))
+    meta = " ".join(t.get_text(" ") for t in x.find_all(["type", "subject"])).lower()
+    fixed = bool(x.find("meta", attrs={"property": "rendition:layout"}, string=re.compile("pre-paginated")))
+    return man, meta, fixed
+
+
+def _full_path(z_names, doc_name):
+    """ebooklib names are relative to the OPF folder; find the matching path inside the zip."""
+    doc_name = doc_name.lstrip("/")
+    for n in z_names:
+        if n == doc_name or n.endswith("/" + doc_name):
+            return n
+    return None
+
+
+def _zip_url(path):
+    return "zip:" + ORIG_DIR + path
+
+
+def _rewrite_css(css, css_path, need):
+    def fix(m):
+        url = m.group(2).strip()
+        if not url or url.startswith(("data:", "http:", "https:", "#")):
+            return m.group(0)
+        full = posixpath.normpath(posixpath.join(posixpath.dirname(css_path), url.split("#")[0].split("?")[0]))
+        need.add(full)
+        return f'url("{_zip_url(full)}")'
+    css = re.sub(r"@import[^;]+;", "", css)
+    css = re.sub(r"position\s*:\s*fixed", "position:absolute", css, flags=re.I)
+    return re.sub(r"url\(\s*(['\"]?)([^'\")]+)\1\s*\)", fix, css)
+
+
+def wrap_sentences(soup, root, sents):
+    """Wrap each (index, text) sentence in spans inside root, matching on letters and digits only.
+    Sentences found out of order (e.g. sidebars read at the end) are searched from the top.
+    Returns how many sentences were placed."""
+    from bs4 import NavigableString, Comment
+    nodes = [t for t in root.find_all(string=True)
+             if not isinstance(t, Comment) and t.parent.name not in ("script", "style", "title")
+             and not t.find_parent(["sup", "nav"])]  # the converter drops these from the spoken text
+    chars, flat = [], []
+    for ni, t in enumerate(nodes):
+        for oi, ch in enumerate(str(t)):
+            if ch.isalnum():
+                chars.append((ni, oi)); flat.append(ch.lower())
+    flat = "".join(flat)
+    cuts, pos, placed = {}, 0, 0
+    for idx, text in sents:
+        key = "".join(ch.lower() for ch in text if ch.isalnum())
+        if not key:
+            continue
+        k = flat.find(key, pos)
+        if 0 <= k and k - pos < 20000:
+            pos = k + len(key)
+        else:
+            k = flat.find(key)
+            if k < 0:
+                continue
+        a, b = k, k + len(key) - 1
+        i = a
+        while i <= b:
+            ni = chars[i][0]; j = i
+            while j + 1 <= b and chars[j + 1][0] == ni:
+                j += 1
+            cuts.setdefault(ni, []).append((chars[i][1], chars[j][1] + 1, idx))
+            i = j + 1
+        placed += 1
+    for ni, lst in cuts.items():
+        node, text = nodes[ni], str(nodes[ni])
+        pieces, cur = [], 0
+        for st, en, idx in sorted(lst):
+            st = max(st, cur)
+            if en <= st:
+                continue
+            if st > cur:
+                pieces.append(NavigableString(text[cur:st]))
+            sp = soup.new_tag("span", attrs={"class": "rs", "data-i": str(idx)})
+            sp.string = text[st:en]
+            pieces.append(sp); cur = en
+        if cur < len(text):
+            pieces.append(NavigableString(text[cur:]))
+        if pieces:
+            node.replace_with(*pieces)
+    return placed
+
+
+def build_original(epub_path, book, docs, log=print):
+    """Add original-layout pages to book (in place). docs[i] is the EPUB document for book chapter i.
+    Returns {zip path: bytes} of files to store."""
+    from bs4 import BeautifulSoup
+    files, need = {}, set()
+    with zipfile.ZipFile(epub_path) as z:
+        names = z.namelist()
+        try:
+            man, meta, fixed = _epub_manifest(z)
+        except Exception:
+            meta, fixed = "", False
+        idx, total, placed, css_seen = 0, 0, 0, {}
+        for ci, ch in enumerate(book["chapters"]):
+            sents = []
+            for p in ch["paras"]:
+                if isinstance(p, list):
+                    for s in p:
+                        sents.append((idx, s[0])); idx += 1
+            doc = docs[ci] if ci < len(docs) else None
+            full = _full_path(names, doc) if doc else None
+            if not full:
+                continue
+            soup = BeautifulSoup(z.read(full), "lxml")
+            base = posixpath.dirname(full)
+            css_list, inline = [], []
+            for ln in soup.find_all("link"):
+                if "stylesheet" in " ".join(ln.get("rel") or []).lower() and ln.get("href"):
+                    cp = posixpath.normpath(posixpath.join(base, ln["href"]))
+                    if cp in names:
+                        if cp not in css_seen:
+                            css_seen[cp] = _rewrite_css(z.read(cp).decode("utf-8", "ignore"), cp, need)
+                        css_list.append(_zip_url(cp)[4:])
+            for st in soup.find_all("style"):
+                inline.append(_rewrite_css(st.get_text(), full, need)); st.decompose()
+            body = soup.body or soup
+            for t in body.find_all(DROP_TAGS):
+                t.decompose()
+            for t in body.find_all(True):
+                for attr in list(t.attrs):
+                    if attr.lower().startswith("on"):
+                        del t[attr]
+                for attr in ("src", "href", "xlink:href", "poster"):
+                    v = t.get(attr)
+                    if not v or not isinstance(v, str):
+                        continue
+                    if t.name == "a" and attr == "href":
+                        del t[attr]; continue  # links inside the book would navigate away
+                    if v.startswith(("data:", "#")):
+                        continue
+                    if v.startswith(("http:", "https:")):
+                        del t[attr]; continue
+                    rp = posixpath.normpath(posixpath.join(base, v.split("#")[0]))
+                    if rp in names:
+                        need.add(rp); t[attr] = _zip_url(rp)
+                if t.get("style"):
+                    t["style"] = _rewrite_css(t["style"], full, need)
+            total += len(sents)
+            placed += wrap_sentences(soup, body, sents)
+            cls = " ".join(body.get("class") or []) if body is not soup else ""
+            html = f'<div class="epub-body {cls}">' + body.decode_contents() + "</div>"
+            name = f"{ORIG_DIR}ch{ci:03}.html"
+            files[name] = html.encode("utf-8")
+            ch["orig"] = {"html": name, "css": css_list, "style": "\n".join(inline)}
+        for cp, css in css_seen.items():
+            files[ORIG_DIR + cp] = css.encode("utf-8")
+        for rp in sorted(need):
+            if rp in names and (ORIG_DIR + rp) not in files:
+                data = z.read(rp)
+                if rp.lower().endswith((".jpg", ".jpeg", ".png")) and len(data) > 600_000:
+                    data = shrink_image(data, "image/png" if rp.lower().endswith(".png") else "image/jpeg")[0]
+                files[ORIG_DIR + rp] = data
+    if not any("orig" in c for c in book["chapters"]):
+        return {}
+    magazine = fixed or bool(re.search(r"\b(magazine|periodical|newspaper)s?\b", meta)) \
+        or bool(re.search(r"\b(no\.|issue|vol\.?|volume)\s*\d+", book.get("title", ""), re.I))
+    book["layout"] = {"original": True, "fixed": fixed, "magazine": magazine,
+                      "matched": round(placed / max(1, total), 3)}
+    log(f"Original layout: {placed}/{total} sentences placed on the publisher's pages")
+    return files
 
 
 def _ptext(para):
@@ -479,6 +668,40 @@ def add_images(old_zip, epub_path, out_zip):
                     dst.write(chunk)
         tmp.rename(out_zip)
         return added
+
+
+def add_original(old_zip, epub_path, out_zip, log=print):
+    """Add original-layout pages to an already converted book (audio untouched). Returns sentences placed."""
+    with zipfile.ZipFile(old_zip) as zin:
+        book = json.loads(zin.read("book.json"))
+        if (book.get("layout") or {}).get("original"):
+            return 0
+        chs = load_epub(epub_path)[3]
+        by_title = {}
+        for c in chs:
+            by_title.setdefault(c["title"], c["doc"])
+        files = build_original(epub_path, book, [by_title.get(c["title"]) for c in book["chapters"]], log=log)
+        if not files:
+            return 0
+        tmp = Path(str(out_zip) + ".part")
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
+            z.writestr("book.json", json.dumps(book, ensure_ascii=False, separators=(",", ":")))
+            for name, data in files.items():
+                z.writestr(name, data)
+            for name in zin.namelist():
+                if name == "book.json" or name in files:
+                    continue
+                if name == "audio.m4a":
+                    with zin.open(name) as src, z.open(zipfile.ZipInfo(name), "w", force_zip64=True) as dst:
+                        while True:
+                            chunk = src.read(8 << 20)
+                            if not chunk:
+                                break
+                            dst.write(chunk)
+                else:
+                    z.writestr(name, zin.read(name))
+        tmp.rename(out_zip)
+        return round(book["layout"]["matched"] * 100)
 
 
 def main():

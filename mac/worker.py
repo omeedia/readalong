@@ -192,7 +192,7 @@ def backfill_images(d, ids, status):
     The audio is copied as is, so reading positions and highlights stay valid."""
     import readalong
     todo = [f for f in d.ls(ids["Library"]) if f["name"].endswith(".readalong.zip")
-            and (f.get("appProperties") or {}).get("imgv") is None]
+            and (f.get("appProperties") or {}).get("upv") is None]
     if not todo:
         return
     book = todo[0]
@@ -215,23 +215,31 @@ def backfill_images(d, ids, status):
         if titles[f["id"]] == want:
             epub = f; break
     if not epub:
-        d.set_props(book["id"], {"imgv": "none"}); log("No EPUB in Done for", want); return
-    log("Adding pictures to", want)
-    status(state="updating", file=want, progress=0, message="Adding pictures to an existing book")
-    src, old, new = work / "book.epub", work / "old.zip", work / "new.zip"
+        d.set_props(book["id"], {"upv": "none"}); log("No EPUB in Done for", want); return
+    log("Updating", want)
+    status(state="updating", file=want, progress=0, message="Adding pictures and the original layout")
+    src, old, mid, new = work / "book.epub", work / "old.zip", work / "mid.zip", work / "new.zip"
     try:
         d.download(epub["id"], src); d.download(book["id"], old)
-        new.unlink(missing_ok=True)
-        n = readalong.add_images(old, src, new)
-        if n:
-            d.upload_big(new, book["name"], None, "application/zip", fid=book["id"])
-        d.set_props(book["id"], {"imgv": "1" if n else "none"})
-        log(f"{want}: {n} pictures added")
+        for f in (mid, new):
+            f.unlink(missing_ok=True)
+        cur, changed = old, False
+        if props.get("imgv") is None:
+            n = readalong.add_images(cur, src, mid)
+            if n:
+                cur, changed = mid, True
+            log(f"{want}: {n} pictures added")
+        pct = readalong.add_original(cur, src, new, log=log)
+        if pct:
+            cur, changed = new, True
+        if changed:
+            d.upload_big(cur, book["name"], None, "application/zip", fid=book["id"])
+        d.set_props(book["id"], {"imgv": "1", "upv": "2"})
     except Exception:
         log(traceback.format_exc())
-        d.set_props(book["id"], {"imgv": "error"})
+        d.set_props(book["id"], {"upv": "error"})
     finally:
-        for f in (src, old, new):
+        for f in (src, old, mid, new):
             f.unlink(missing_ok=True)
 
 
@@ -281,7 +289,7 @@ def run_once():
             status(state="uploading", file=name, progress=1, message="Uploading to Library")
             final_name = f"{book['title']}.readalong.zip"
             props = {"title": book["title"][:100], "author": (book.get("author") or "")[:100],
-                     "duration": str(int(book["duration"])), "readalong": "1", "imgv": "1"}
+                     "duration": str(int(book["duration"])), "readalong": "1", "imgv": "1", "upv": "2"}
             d.upload_big(out, final_name, ids["Library"], "application/zip", props, small_cover(cover))
             d.move(f["id"], ids["Done"], ids["Inbox"])
             out.unlink(missing_ok=True); src.unlink(missing_ok=True)
