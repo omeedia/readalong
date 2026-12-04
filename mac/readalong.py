@@ -89,6 +89,10 @@ def arrange_layout(main, sidebars):
     return out
 
 
+CREDIT = re.compile(r"^\s*(©|\(c\)\s|copyright\b|(photo(graph)?|illustration|image|art(work)?|cover)s?\s*(by|:|courtesy|credit)|courtesy of\b|credit:)", re.I)
+SKIP_DOCS = re.compile(r"(^|/)(masthead|toc|contents|copyright|colophon|nav)[^/]*\.x?html?$", re.I)
+
+
 def plen(p):
     """Characters of speech in a paragraph (image entries have none)."""
     return len(p) if isinstance(p, str) else 0
@@ -174,6 +178,9 @@ def load_epub(path):
 
     cover = find_cover(path, book)
 
+    meta_text = " ".join(str(v[0]) for k in ("subject", "type") for v in (book.get_metadata("DC", k) or []))
+    magazine = bool(re.search(r"\b(no\.|issue|vol\.?|volume)\s*\d+", title or "", re.I)
+                    or re.search(r"\b(magazine|periodical|newspaper)s?\b", meta_text, re.I))
     chapters, images = [], {}
     for idref, _ in book.spine:
         item = book.get_item_with_id(idref)
@@ -183,8 +190,16 @@ def load_epub(path):
         for bad in soup(["script", "style", "nav", "sup"]):
             bad.decompose()
         label = toc_by_base.get(Path(item.get_name()).name)
-        if label and SKIP_TITLES.match(label.strip()):
+        if (label and SKIP_TITLES.match(label.strip())) or SKIP_DOCS.search(item.get_name()):
             continue
+        if magazine:
+            # magazines: the headline on the page is the article title; tables of contents often carry other labels
+            h1 = soup.find("h1")
+            ht = re.sub(r"\s+", " ", h1.get_text(" ")).strip() if h1 else ""
+            if 0 < len(ht) <= 120:
+                label = ht
+        if label:
+            label = re.sub(r"([“\"‘'(])\s+", r"\1", re.sub(r"\s+", " ", label)).strip()
         paras, sidebars, n_img = [], [], 0
         doc_dir = posixpath.dirname(item.get_name())
         for el in soup.find_all(CONTAINERS + ["img", "image"]):
@@ -218,6 +233,8 @@ def load_epub(path):
             role = layout_role(el)
             if role == "skip":
                 continue
+            if CREDIT.match(t) or re.search(r"credit", " ".join(el.get("class") or []), re.I):
+                paras.append({"caption": t}); continue  # photo credits: shown under the picture, not read
             if role == "pull":
                 paras.append({"quote": t}); continue
             dest = sidebars if role == "sidebar" else paras
@@ -612,6 +629,25 @@ def build_original(epub_path, book, docs, log=print):
     return files
 
 
+def match_chapters(book, chs):
+    """Pair each chapter of a converted book with the EPUB chapter it came from:
+    by title first, then by its opening sentence (titles can change between converter versions)."""
+    by_title = {}
+    for c in chs:
+        by_title.setdefault(c["title"], c)
+    firsts = [(_norm(next((p for p in c["paras"] if isinstance(p, str)), ""))[:400], c) for c in chs]
+    out = []
+    for ch in book["chapters"]:
+        hit = by_title.get(ch["title"])
+        if hit is None:
+            first = next((p for p in ch["paras"] if isinstance(p, list) and p), None)
+            key = _norm(first[0][0])[:80] if first else ""
+            if len(key) > 8:
+                hit = next((c for t, c in firsts if key in t), None)
+        out.append(hit)
+    return out
+
+
 def _ptext(para):
     return _norm(" ".join(x[0] for x in para)) if isinstance(para, list) else None
 
@@ -624,12 +660,9 @@ def add_images(old_zip, epub_path, out_zip):
         if any(isinstance(p, dict) and "img" in p for c in book["chapters"] for p in c["paras"]):
             return 0  # already has images
         _, _, cover, chapters, images = load_epub(epub_path)
-        by_title = {}
-        for c in chapters:
-            by_title.setdefault(c["title"], c)
+        pairs = match_chapters(book, chapters)
         used, added = {}, 0
-        for ch in book["chapters"]:
-            new = by_title.get(ch["title"])
+        for ch, new in zip(book["chapters"], pairs):
             if not new or not any(isinstance(p, dict) and "img" in p for p in new["paras"]):
                 continue
             old = ch["paras"]
@@ -677,10 +710,7 @@ def add_original(old_zip, epub_path, out_zip, log=print):
         if (book.get("layout") or {}).get("original"):
             return 0
         chs = load_epub(epub_path)[3]
-        by_title = {}
-        for c in chs:
-            by_title.setdefault(c["title"], c["doc"])
-        files = build_original(epub_path, book, [by_title.get(c["title"]) for c in book["chapters"]], log=log)
+        files = build_original(epub_path, book, [c["doc"] if c else None for c in match_chapters(book, chs)], log=log)
         if not files:
             return 0
         tmp = Path(str(out_zip) + ".part")

@@ -243,6 +243,35 @@ def backfill_images(d, ids, status):
             f.unlink(missing_ok=True)
 
 
+# ---------------------------------------------------------------- auto-update (approved by Omeed, 2026-12-04)
+def self_update(conf):
+    """Every 30 minutes, fetch the converter from the GitHub repo it was installed from.
+    New code is written in place and used from the next run. Set "auto_update": false in config.json to turn off."""
+    if conf.get("auto_update", True) is False:
+        return False
+    stamp = HOME / ".last_update_check"
+    if stamp.exists() and time.time() - stamp.stat().st_mtime < 1800:
+        return False
+    stamp.touch()
+    base = f"https://raw.githubusercontent.com/{conf.get('repo', 'omeedia/readalong')}/main/mac/"
+    changed = []
+    for name in ("readalong.py", "worker.py"):
+        try:
+            r = requests.get(base + name, timeout=30)
+            if r.status_code != 200 or b"def " not in r.content:
+                continue
+            path = HOME / name
+            if not path.exists() or path.read_bytes() != r.content:
+                compile(r.content, name, "exec")  # never install code that doesn't parse
+                tmp = path.with_suffix(".new"); tmp.write_bytes(r.content); tmp.replace(path)
+                changed.append(name)
+        except Exception as e:
+            log("update check failed:", e)
+    if changed:
+        log("Updated", ", ".join(changed), "- the new version runs from the next check")
+    return bool(changed)
+
+
 # ---------------------------------------------------------------- main loop
 def run_once():
     lock = open(HOME / ".lock", "w")
@@ -251,6 +280,8 @@ def run_once():
     except BlockingIOError:
         return  # a conversion is already running
     conf = cfg()
+    if self_update(conf):
+        return  # launchd starts the worker again within 5 minutes, now on the new code
     d = Drive(creds())
     root = d.folder("ReadAlong")
     ids = {n: d.folder(n, root) for n in ("Inbox", "Library", "Done", "Failed")}

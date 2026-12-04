@@ -29,7 +29,7 @@ if [ ! -f "$DIR/config.json" ]; then
     echo "Missing RA_ID / RA_SECRET. Use the full install command you were given."; exit 1
   fi
   umask 077
-  printf '{"client_id": "%s", "client_secret": "%s", "voice": "af_heart", "speed": 1.0, "drive_access": "%s"}\n' "$RA_ID" "$RA_SECRET" "$ACCESS" > "$DIR/config.json"
+  printf '{"client_id": "%s", "client_secret": "%s", "voice": "af_heart", "speed": 1.0, "drive_access": "%s", "repo": "%s"}\n' "$RA_ID" "$RA_SECRET" "$ACCESS" "$REPO" > "$DIR/config.json"
   umask 022
 fi
 

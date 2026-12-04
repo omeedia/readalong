@@ -42,7 +42,7 @@ curl -fsSL https://raw.githubusercontent.com/<your-username>/readalong/main/mac/
 ```
 - A browser window asks you to allow access to Google Drive. Click **Allow**.
 - It installs `uv`, downloads the voice (~350 MB) and starts a background service that checks your Drive Inbox every 5 minutes.
-- Running the same command again updates the converter and keeps your settings.
+- The converter updates itself from your fork every 30 minutes (only code that parses is installed). To turn that off, add `"auto_update": false` to `~/ReadAlong/config.json`. Running the install command again also updates it and keeps your settings.
 - To keep the Mac awake while plugged in, use an app such as Amphetamine, or System Settings › Battery › Options › *Prevent automatic sleeping on power adapter*.
 
 ## 5. Use it
