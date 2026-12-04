@@ -122,7 +122,7 @@ class Drive:
         while True:
             r = self.req("GET", f"{API}/files", params={
                 "q": f"'{parent}' in parents and trashed = false", "pageToken": tok,
-                "fields": "nextPageToken,files(id,name,size,mimeType,modifiedTime)", "pageSize": 200}).json()
+                "fields": "nextPageToken,files(id,name,size,mimeType,modifiedTime,appProperties)", "pageSize": 200}).json()
             out += r["files"]; tok = r.get("nextPageToken")
             if not tok:
                 return out
@@ -146,14 +146,18 @@ class Drive:
         files = {"metadata": ("m", json.dumps(meta), "application/json"), "file": ("f", body, "application/json")}
         return self.req("POST", f"{UPLOAD}/files", params={"uploadType": "multipart"}, files=files).json()["id"]
 
-    def upload_big(self, path, name, parent, mime, props=None, thumb=None):
-        meta = {"name": name, "parents": [parent], "mimeType": mime}
+    def set_props(self, fid, props):
+        self.req("PATCH", f"{API}/files/{fid}", json={"appProperties": props})
+
+    def upload_big(self, path, name, parent, mime, props=None, thumb=None, fid=None):
+        """Upload a large file; with fid, replace that file's content (same id, same place)."""
+        meta = {"name": name, "mimeType": mime} if fid else {"name": name, "parents": [parent], "mimeType": mime}
         if props:
             meta["appProperties"] = props
         if thumb:
             meta["contentHints"] = {"thumbnail": {"image": base64.urlsafe_b64encode(thumb).decode(), "mimeType": "image/jpeg"}}
         size = path.stat().st_size
-        r = self.req("POST", f"{UPLOAD}/files", params={"uploadType": "resumable"},
+        r = self.req("PATCH" if fid else "POST", f"{UPLOAD}/files" + (f"/{fid}" if fid else ""), params={"uploadType": "resumable"},
                      headers={"X-Upload-Content-Type": mime, "X-Upload-Content-Length": str(size)}, json=meta)
         url, CH, pos = r.headers["Location"], 16 << 20, 0
         with open(path, "rb") as f:
@@ -182,6 +186,55 @@ def small_cover(cover):
         return None
 
 
+# ---------------------------------------------------------------- add pictures to books converted before image support
+def backfill_images(d, ids, status):
+    """One book per run: download it, slot in the pictures from its EPUB in Done, and replace it in place.
+    The audio is copied as is, so reading positions and highlights stay valid."""
+    import readalong
+    todo = [f for f in d.ls(ids["Library"]) if f["name"].endswith(".readalong.zip")
+            and (f.get("appProperties") or {}).get("imgv") is None]
+    if not todo:
+        return
+    book = todo[0]
+    props = book.get("appProperties") or {}
+    want = props.get("title") or book["name"][:-len(".readalong.zip")]
+    work = HOME / "work" / "backfill"; work.mkdir(parents=True, exist_ok=True)
+    cache_f = HOME / "done_titles.json"
+    titles = json.loads(cache_f.read_text()) if cache_f.exists() else {}
+    epub = None
+    for f in d.ls(ids["Done"]):
+        if not f["name"].lower().endswith(".epub"):
+            continue
+        if f["id"] not in titles:
+            tmp = work / "probe.epub"
+            try:
+                d.download(f["id"], tmp); titles[f["id"]] = readalong.load_epub(tmp)[0]
+            except Exception:
+                titles[f["id"]] = ""
+            cache_f.write_text(json.dumps(titles))
+        if titles[f["id"]] == want:
+            epub = f; break
+    if not epub:
+        d.set_props(book["id"], {"imgv": "none"}); log("No EPUB in Done for", want); return
+    log("Adding pictures to", want)
+    status(state="updating", file=want, progress=0, message="Adding pictures to an existing book")
+    src, old, new = work / "book.epub", work / "old.zip", work / "new.zip"
+    try:
+        d.download(epub["id"], src); d.download(book["id"], old)
+        new.unlink(missing_ok=True)
+        n = readalong.add_images(old, src, new)
+        if n:
+            d.upload_big(new, book["name"], None, "application/zip", fid=book["id"])
+        d.set_props(book["id"], {"imgv": "1" if n else "none"})
+        log(f"{want}: {n} pictures added")
+    except Exception:
+        log(traceback.format_exc())
+        d.set_props(book["id"], {"imgv": "error"})
+    finally:
+        for f in (src, old, new):
+            f.unlink(missing_ok=True)
+
+
 # ---------------------------------------------------------------- main loop
 def run_once():
     lock = open(HOME / ".lock", "w")
@@ -206,6 +259,7 @@ def run_once():
             log("status update failed:", e)
 
     if not queue:
+        backfill_images(d, ids, status)
         status(state="idle")
         return
     import readalong
@@ -227,7 +281,7 @@ def run_once():
             status(state="uploading", file=name, progress=1, message="Uploading to Library")
             final_name = f"{book['title']}.readalong.zip"
             props = {"title": book["title"][:100], "author": (book.get("author") or "")[:100],
-                     "duration": str(int(book["duration"])), "readalong": "1"}
+                     "duration": str(int(book["duration"])), "readalong": "1", "imgv": "1"}
             d.upload_big(out, final_name, ids["Library"], "application/zip", props, small_cover(cover))
             d.move(f["id"], ids["Done"], ids["Inbox"])
             out.unlink(missing_ok=True); src.unlink(missing_ok=True)

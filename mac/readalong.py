@@ -423,6 +423,64 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
     return out, book, cover, work
 
 
+def _ptext(para):
+    return _norm(" ".join(x[0] for x in para)) if isinstance(para, list) else None
+
+
+def add_images(old_zip, epub_path, out_zip):
+    """Slot pictures from the EPUB into an already converted book without touching its audio.
+    Each image goes after the paragraph it follows in the EPUB. Returns the number of images added."""
+    with zipfile.ZipFile(old_zip) as zin:
+        book = json.loads(zin.read("book.json"))
+        if any(isinstance(p, dict) and "img" in p for c in book["chapters"] for p in c["paras"]):
+            return 0  # already has images
+        _, _, cover, chapters, images = load_epub(epub_path)
+        by_title = {}
+        for c in chapters:
+            by_title.setdefault(c["title"], c)
+        used, added = {}, 0
+        for ch in book["chapters"]:
+            new = by_title.get(ch["title"])
+            if not new or not any(isinstance(p, dict) and "img" in p for p in new["paras"]):
+                continue
+            old = ch["paras"]
+            olds = [_ptext(p) for p in old]
+            j, inserts, hits, texts = 0, [], 0, 0   # j = index in old paras after the last matched text
+            for p in new["paras"]:
+                if isinstance(p, str):
+                    n = _norm(p); texts += 1
+                    for k in range(j, min(j + 40, len(olds))):
+                        if olds[k] and (olds[k] == n or (len(n) > 30 and olds[k].startswith(n[:60]))):
+                            j = k + 1; hits += 1; break
+                elif "img" in p:
+                    inserts.append((j, p))
+            if texts and hits < texts * 0.5:
+                continue  # chapter text doesn't line up; leave this chapter as it was
+            for pos, img in reversed(inserts):
+                old.insert(pos, img); used[img["img"]] = images[img["img"]]; added += 1
+        if not added:
+            return 0
+        book["format"] = 2
+        tmp = Path(str(out_zip) + ".part")
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_STORED) as z:
+            z.writestr("book.json", json.dumps(book, ensure_ascii=False, separators=(",", ":")))
+            names = zin.namelist()
+            if "cover.jpg" in names:
+                z.writestr("cover.jpg", zin.read("cover.jpg"))
+            elif cover:
+                z.writestr("cover.jpg", cover)
+            for name in sorted(used):
+                z.writestr(name, used[name])
+            with zin.open("audio.m4a") as src, z.open(zipfile.ZipInfo("audio.m4a"), "w", force_zip64=True) as dst:
+                while True:
+                    chunk = src.read(8 << 20)
+                    if not chunk:
+                        break
+                    dst.write(chunk)
+        tmp.rename(out_zip)
+        return added
+
+
 def main():
     ap = argparse.ArgumentParser(description="EPUB -> ReadAlong book file")
     ap.add_argument("epub", nargs="?")
