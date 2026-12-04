@@ -245,30 +245,40 @@ def backfill_images(d, ids, status):
 
 # ---------------------------------------------------------------- auto-update (approved by Omeed, 2026-12-04)
 def self_update(conf):
-    """Every 30 minutes, fetch the converter from the GitHub repo it was installed from.
-    New code is written in place and used from the next run. Set "auto_update": false in config.json to turn off."""
+    """Each run (every ~5 minutes), ask GitHub for the newest commit on main - one tiny request.
+    Only when it changed are the converter files fetched and installed; they're used from the next run.
+    Set "auto_update": false in config.json to turn off."""
     if conf.get("auto_update", True) is False:
         return False
-    stamp = HOME / ".last_update_check"
-    if stamp.exists() and time.time() - stamp.stat().st_mtime < 1800:
+    repo = conf.get("repo", "omeedia/readalong")
+    seen_f = HOME / ".installed_commit"
+    try:
+        r = requests.get(f"https://api.github.com/repos/{repo}/commits/main", timeout=15,
+                         headers={"Accept": "application/vnd.github.sha"})
+        if r.status_code != 200:
+            return False
+        sha = r.text.strip()
+    except Exception as e:
+        log("update check failed:", e); return False
+    if seen_f.exists() and seen_f.read_text().strip() == sha:
         return False
-    stamp.touch()
-    base = f"https://raw.githubusercontent.com/{conf.get('repo', 'omeedia/readalong')}/main/mac/"
+    base = f"https://raw.githubusercontent.com/{repo}/{sha}/mac/"
     changed = []
     for name in ("readalong.py", "worker.py"):
         try:
             r = requests.get(base + name, timeout=30)
             if r.status_code != 200 or b"def " not in r.content:
-                continue
+                return False  # try again next run
             path = HOME / name
             if not path.exists() or path.read_bytes() != r.content:
                 compile(r.content, name, "exec")  # never install code that doesn't parse
                 tmp = path.with_suffix(".new"); tmp.write_bytes(r.content); tmp.replace(path)
                 changed.append(name)
         except Exception as e:
-            log("update check failed:", e)
+            log("update failed:", e); return False
+    seen_f.write_text(sha)
     if changed:
-        log("Updated", ", ".join(changed), "- the new version runs from the next check")
+        log("Updated", ", ".join(changed), "to", sha[:7], "- the new version runs from the next check")
     return bool(changed)
 
 
