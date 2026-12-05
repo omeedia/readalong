@@ -289,8 +289,9 @@ async function pushHighlights(){
 }
 async function pushPositions(){
   clearTimeout(pushTimer); if (!token()) return;
-  const body = JSON.stringify(allPos());
   try {
+    await pullPositions();
+    const body = JSON.stringify(allPos());
     if (!posFileId) {
       const r = await gj(API + '/files' + qs({ spaces: 'appDataFolder', q: "name = 'positions.json'", fields: 'files(id)' }));
       posFileId = r.files[0]?.id || (await gj(API + '/files', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -443,7 +444,10 @@ async function openBook(blob, opts = {}){
   au.src = URL.createObjectURL(z['audio.m4a']);
   au.playbackRate = store.get('rate', 1); $('#rate').textContent = au.playbackRate + '×';
   $('#lib').hidden = true; $('#reader').hidden = false; say('');
-  await Promise.race([Promise.all([pullPositions(), pullHighlights()]), new Promise(r => setTimeout(r, 2500))]);
+  const pulled = Promise.all([pullPositions(), pullHighlights()]), openedAt = Date.now();
+  let late = false; await Promise.race([pulled, new Promise(r => setTimeout(() => { late = true; r(); }, 2500))]);
+  const openedId = bookId;
+  pulled.then(() => { if (!late || bookId !== openedId) return; paintHighlights(); if (au.paused && userScrolledAt < openedAt && au.readyState >= 1) adoptRemotePos(); });
   paintHighlights();
   const t = store.get('pos:' + bookId, { t: 0 }).t || 0, i = idxAt(t);
   const seekTo = () => { au.currentTime = t; tick(true); };
@@ -683,7 +687,14 @@ au.onplay = au.onpause = () => { $('#pi').innerHTML = au.paused ? PLAY : PAUSE; 
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = au.paused ? 'paused' : 'playing';
   savePos(au.currentTime); if (au.paused) pushPositions(); else loop(); };
 au.onended = () => { savePos(au.currentTime); pushPositions(); };
-function savePos(t){ if (!B || t == null || isNaN(t)) return; store.set('pos:' + bookId, { t, at: Date.now() }); lastSave = Date.now(); schedulePush(); }
+function adoptRemotePos(){
+  const p = store.get('pos:' + bookId); if (!p || Math.abs((p.t || 0) - au.currentTime) < 2) return;
+  const i = idxAt(p.t); au.currentTime = p.t; clearFrom(); mark(i, true); follow = true; scrollToIdx(i, false); tick(true);
+  toast('Moved to where you left off');
+}
+function savePos(t){ if (!B || t == null || isNaN(t)) return;
+  const prev = store.get('pos:' + bookId); if (prev && Math.abs((prev.t || 0) - t) < 1) return;
+  store.set('pos:' + bookId, { t, at: Date.now() }); lastSave = Date.now(); schedulePush(); }
 
 let dragging = false;
 $('#seek').addEventListener('input', () => { dragging = true; const c = chOf[cur] ?? 0, t = chStart(c) + ($('#seek').value / 1000) * (chEnd(c) - chStart(c)); $('#tA').textContent = fmt(t - chStart(c)); });
@@ -703,7 +714,7 @@ function tick(force){
 }
 let raf = 0; function loop(){ cancelAnimationFrame(raf); const f = () => { tick(); if (!au.paused && !document.hidden) raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f); }
 au.ontimeupdate = () => { if (document.hidden) tick(); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (B) { savePos(au.currentTime); pushPositions(); } } else if (B && !$('#reader').hidden) { tick(true); if (!au.paused) loop(); } else if (!$('#lib').hidden) refresh(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (B) { savePos(au.currentTime); pushPositions(); } } else if (B && !$('#reader').hidden) { tick(true); if (!au.paused) loop(); else pullPositions().then(() => { if (au.paused) adoptRemotePos(); }); } else if (!$('#lib').hidden) refresh(); });
 addEventListener('pagehide', () => { if (B) { savePos(au.currentTime); pushPositions(); } });
 
 function updateMeta(){

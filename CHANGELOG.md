@@ -4,6 +4,9 @@ What changed for people using ReadAlong, newest first. "Converter" changes reach
 
 ## 2026-12-04
 
+### Fixed
+- **Reading position across devices (app).** Your place no longer gets overwritten by an older position from another device. A device now merges with the latest synced positions before saving, doesn't re-save a spot just because you closed or switched away from the app, and jumps to your newer place when you come back to a book you left open (you'll see "Moved to where you left off").
+
 ### Added
 - **Original layout view (app + converter).** You can now read the publisher's own pages, with their typography, drop caps, image placement and styles, while the voice reads along: the current sentence is highlighted in place, and tapping a sentence jumps the audio there. Switch views under **Aa › Layout**. Magazines open in Original by default, and night mode darkens the pages while keeping photos in true color.
 - **Inline images (app + converter).** Pictures appear where they belong in the text, and you can tap one to see it full screen. Photo credits are shown under the picture but not read aloud.
