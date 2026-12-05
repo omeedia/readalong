@@ -5,7 +5,7 @@ What changed for people using ReadAlong, newest first. "Converter" changes reach
 ## 2026-12-05
 
 ### Fixed
-- **"Play from here" picks the sentence you're actually reading (app).** When you scroll on your own, the starting point is now the first sentence that begins a little below the top bar, instead of the line half-hidden under it. That's also where the app keeps the spoken sentence while listening, so your place lands where your eyes are.
+- **"Play from here" picks the sentence you're actually reading (app).** When you scroll on your own, the starting point is now the first sentence that begins a little below the top bar, instead of the line half-hidden under it. That's also where the app keeps the spoken sentence while listening, so your place lands where your eyes are. The underline marking that sentence now appears only after 30 seconds without scrolling, so it stays out of the way while you read; Play still starts from there right away.
 - **Rotating or resizing keeps your place (app).** Turning the device or resizing the window no longer jumps to a random spot. While listening it stays on the spoken sentence; while reading it keeps the sentence you were on in the same spot on screen.
 
 ## 2026-12-04

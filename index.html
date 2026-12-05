@@ -631,7 +631,7 @@ const onResize = () => { clearTimeout(resizeT); requestAnimationFrame(restoreAnc
 addEventListener('resize', onResize); addEventListener('orientationchange', onResize);
 addEventListener('scroll', () => { if (!B || $('#reader').hidden || !au.paused || Date.now() - userScrolledAt > 2500) return;
   if (readFrom >= 0) setCls(readFrom, 'from', false); readFrom = firstVisible();
-  if (Math.abs(readFrom - cur) > 2) { setCls(readFrom, 'from', true); $('#play').setAttribute('aria-label', 'Play from here'); } else readFrom = -1;
+  clearTimeout(fromT); if (Math.abs(readFrom - cur) > 2) { const i = readFrom; fromT = setTimeout(() => { if (readFrom === i) setCls(i, 'from', true); }, 30000); /* underline only after 30 s without scrolling, so it doesn't distract while reading */ $('#play').setAttribute('aria-label', 'Play from here'); } else readFrom = -1;
   savePos(starts[readFrom >= 0 ? readFrom : cur]); }, { passive: true });
 $('#back').onclick = () => { follow = true; $('#back').hidden = true; scrollToIdx(cur, true); };
 /* ---------- highlights: long-press a sentence, tap more to extend, then Highlight ---------- */
@@ -683,7 +683,7 @@ function hlSheet(){
       const go = e.target.closest('[data-s]'); if (!go) return; const i = +go.dataset.s;
       $('#sheet').hidden = true; clearFrom(); au.currentTime = starts[i] + 0.01; follow = true; mark(i, true); scrollToIdx(i, false); savePos(starts[i]); tick(); });
 }
-const clearFrom = () => { if (readFrom >= 0) setCls(readFrom, 'from', false); readFrom = -1; $('#play').setAttribute('aria-label', au.paused ? 'Play' : 'Pause'); };
+let fromT = 0; const clearFrom = () => { clearTimeout(fromT); if (readFrom >= 0) setCls(readFrom, 'from', false); readFrom = -1; $('#play').setAttribute('aria-label', au.paused ? 'Play' : 'Pause'); };
 
 /* ======================= player ======================= */
 const PLAY = '<path d="M8 5v14l11-7z"/>', PAUSE = '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>';
