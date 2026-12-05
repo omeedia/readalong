@@ -2,6 +2,12 @@
 
 What changed for people using ReadAlong, newest first. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 2026-12-05
+
+### Fixed
+- **"Play from here" picks the sentence you're actually reading (app).** When you scroll on your own, the starting point is now the first sentence that begins a little below the top bar, instead of the line half-hidden under it. That's also where the app keeps the spoken sentence while listening, so your place lands where your eyes are.
+- **Rotating or resizing keeps your place (app).** Turning the device or resizing the window no longer jumps to a random spot. While listening it stays on the spoken sentence; while reading it keeps the sentence you were on in the same spot on screen.
+
 ## 2026-12-04
 
 ### Fixed

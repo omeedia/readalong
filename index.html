@@ -606,13 +606,29 @@ function scrollToIdx(i, smooth){
   if (smooth && r.top > topBar + 40 && r.bottom < dockTop - 60) return;
   scrollTo({ top: scrollY + r.top - topBar - (dockTop - topBar) * 0.28, behavior: smooth ? 'smooth' : 'auto' });
 }
+/* where your eyes are when reading on your own: the first sentence that starts a little below the top bar,
+   not the one half-hidden under it (matches where scrollToIdx puts the spoken sentence) */
 function firstVisible(){
-  const y = $('#top').offsetHeight + 8; let lo = 0, hi = spans.length - 1, r = 0;
-  while (lo <= hi) { const m = (lo + hi) >> 1; if (spans[m].getBoundingClientRect().bottom < y) lo = m + 1; else { r = m; hi = m - 1; } }
+  const topBar = $('#top').offsetHeight, dockTop = innerHeight - $('#dock').offsetHeight;
+  const y = topBar + (dockTop - topBar) * 0.12; let lo = 0, hi = spans.length - 1, r = spans.length - 1;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (spans[m].getBoundingClientRect().top < y) lo = m + 1; else { r = m; hi = m - 1; } }
   return r;
 }
 const userScroll = () => { if (!B || $('#reader').hidden) return; userScrolledAt = Date.now(); if (!au.paused) { follow = false; $('#back').hidden = false; } };
 addEventListener('touchmove', userScroll, { passive: true }); addEventListener('wheel', userScroll, { passive: true });
+/* keep your place when the screen rotates or the window is resized: remember which sentence sat where,
+   and after the text reflows put it back (or back on the spoken sentence while listening) */
+let anchor = null, anchorRAF = 0, resizeT = 0;
+function noteAnchor(){ if (!B || $('#reader').hidden || !spans.length) return;
+  if (anchor && anchor.w !== innerWidth) return; // width changed: a reflow is in progress, keep the old anchor
+  const i = firstVisible(); anchor = { i, top: spans[i].getBoundingClientRect().top, w: innerWidth }; }
+addEventListener('scroll', () => { cancelAnimationFrame(anchorRAF); anchorRAF = requestAnimationFrame(noteAnchor); }, { passive: true });
+function restoreAnchor(){ if (!B || $('#reader').hidden || !spans.length) return;
+  if (!au.paused && follow) scrollToIdx(cur, false);
+  else if (anchor && spans[anchor.i]) scrollBy(0, spans[anchor.i].getBoundingClientRect().top - anchor.top);
+  anchor = null; noteAnchor(); }
+const onResize = () => { clearTimeout(resizeT); requestAnimationFrame(restoreAnchor); resizeT = setTimeout(restoreAnchor, 350); };
+addEventListener('resize', onResize); addEventListener('orientationchange', onResize);
 addEventListener('scroll', () => { if (!B || $('#reader').hidden || !au.paused || Date.now() - userScrolledAt > 2500) return;
   if (readFrom >= 0) setCls(readFrom, 'from', false); readFrom = firstVisible();
   if (Math.abs(readFrom - cur) > 2) { setCls(readFrom, 'from', true); $('#play').setAttribute('aria-label', 'Play from here'); } else readFrom = -1;
