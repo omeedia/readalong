@@ -2,6 +2,19 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.10.0 - 2026-12-05
+
+### Added
+- **Share passages and highlights (app).** Select sentences and tap **Share**, or in a book's highlights tap the share icon on one highlight, or **Share all**. It opens your phone's share sheet (Messages, Mail, Notes and so on) with the quote, its chapter, and the book's title and author.
+
+### Changed
+- **The press-and-hold menu opens while you're still holding (app),** like iOS. Start moving your finger and it closes and the cover drags instead.
+
+## 0.9.2 - 2026-12-05
+
+### Changed
+- **Up next is one list (app + converter).** Waiting books can be dragged in among books you can already read. Put one first and it also converts next, and once it's converted it keeps the spot you gave it. **Read next** in the press-and-hold menu works on waiting books too. Unplaced waiting books still sit at the end.
+
 ## 0.9.1 - 2026-12-05
 
 ### Changed

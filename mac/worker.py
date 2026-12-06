@@ -336,7 +336,9 @@ def run_once():
             status(state="uploading", file=name, progress=1, message="Uploading to Library")
             final_name = f"{book['title']}.readalong.zip"
             props = {"title": book["title"][:100], "author": (book.get("author") or "")[:100],
-                     "duration": str(int(book["duration"])), "readalong": "1", "imgv": "1", "upv": "2"}
+                     "duration": str(int(book["duration"])), "readalong": "1", "imgv": "1", "upv": "2",
+                     # the EPUB's file name, so a spot you gave the book in Up next while it waited carries over
+                     "src": name.encode()[:121].decode(errors="ignore")}
             d.upload_big(out, final_name, ids["Library"], "application/zip", props, small_cover(cover))
             d.move(f["id"], ids["Done"], ids["Inbox"])
             out.unlink(missing_ok=True); src.unlink(missing_ok=True)

@@ -200,7 +200,7 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
   <article id="text"></article>
   <div id="orig" hidden></div>
   <button id="back" hidden>Back to audio</button>
-  <div id="selbar" hidden><small id="selinfo">Tap more sentences to extend</small><button id="selsave">Highlight</button><button id="selcancel">Cancel</button></div>
+  <div id="selbar" hidden><small id="selinfo">Tap more sentences to extend</small><button id="selsave">Highlight</button><button id="selshare">Share</button><button id="selcancel">Cancel</button></div>
   <footer id="dock"><div class="dk">
     <div class="times"><span id="tA">0:00</span><span id="tC"></span><span id="tB">0:00</span></div>
     <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in chapter">
@@ -228,7 +228,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.9.1'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.10.0'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -292,7 +292,7 @@ async function libraryList(){
   const r = await gj(API + '/files' + qs({ q: `'${f.library}' in parents and trashed = false and name contains '.readalong.zip'`,
     fields: 'files(id,name,size,createdTime,modifiedTime,appProperties,thumbnailLink)', orderBy: 'modifiedTime desc', pageSize: 200 }));
   return r.files.map(x => { const p = x.appProperties || {}, rawTitle = p.title || x.name.replace(/\.readalong\.zip$/, ''), duration = +(p.duration || 0);
-    return { driveId: x.id, title: cleanTitle(rawTitle), author: cleanAuthor(p.author), rawTitle, duration, size: +x.size, added: Date.parse(x.createdTime) || 0, thumb: x.thumbnailLink || '', id: idOf(rawTitle, duration) }; });
+    return { driveId: x.id, title: cleanTitle(rawTitle), author: cleanAuthor(p.author), rawTitle, duration, size: +x.size, src: p.src || '', added: Date.parse(x.createdTime) || 0, thumb: x.thumbnailLink || '', id: idOf(rawTitle, duration) }; });
 }
 /* the queue as Drive has it right now: EPUBs waiting in the Inbox (oldest first, the order the Mac takes them)
    and failed conversions with the reason from their log, so neither depends on the Mac's next 5-minute check */
@@ -646,12 +646,12 @@ function showStatus(s, q){
   const ord = n => ['', '1st', '2nd', '3rd'][n] || n + 'th';
   const next = [];
   const curFile = cur && q?.all?.find(w => w.name === cur.file);
-  if (cur) next.push({ key: 'cur', wid: undefined, fid: curFile?.id, size: curFile?.size, title: statusTitle(cur), tag: cur.state === 'uploading' ? 'Finishing…' : convTag(), pct: cur.state === 'uploading' ? 100 : conv.shown * 100 });
-  waiting.forEach((w, k) => next.push({ key: 'w' + k, wid: w.id, fid: w.id, size: w.size, mt: w.mt, first: k === 0, title: cleanFileTitle(w.name), tag: cur ? (k ? 'Waiting · ' + ord(k + 1) + ' in line' : 'Up next to convert') : k ? 'Waiting · ' + ord(k + 1) + ' in line' : 'Waiting for your Mac', pct: null }));
+  if (cur) next.push({ key: 'cur', src: cur.file, wid: undefined, fid: curFile?.id, size: curFile?.size, title: statusTitle(cur), tag: cur.state === 'uploading' ? 'Finishing…' : convTag(), pct: cur.state === 'uploading' ? 100 : conv.shown * 100 });
+  waiting.forEach((w, k) => next.push({ key: 'w' + k, src: w.name, wid: w.id, fid: w.id, size: w.size, mt: w.mt, first: k === 0, title: cleanFileTitle(w.name), tag: cur ? (k ? 'Waiting · ' + ord(k + 1) + ' in line' : 'Up next to convert') : k ? 'Waiting · ' + ord(k + 1) + ' in line' : 'Waiting for your Mac', pct: null }));
   const sig = JSON.stringify(next.map(x => [x.key, x.title, x.tag.startsWith('Converting') ? 'c' : x.tag]));
   pending = next; if (sig !== showStatus.sig) { showStatus.sig = sig; if (!$('#lib').hidden) render(window.__locals || []); }
 }
-const pendingHTML = x => `<li class="tile pending" data-pending="${x.key}"${x.wid ? ` data-wid="${esc(x.wid)}"` : ''}${x.first ? ' data-first="1"' : ''} aria-label="${esc(x.title)}, ${esc(x.tag)}"><div class="cov">${x.fid && epubCovers[x.fid] ? `<img alt="" src="${epubCoverURLs[x.fid] ||= URL.createObjectURL(new Blob([epubCovers[x.fid]]))}">` : `<div class="nocov"${x.fid ? ` data-ecov="${esc(x.fid)}"` : ''}>${esc(x.title)}</div>`}</div>
+const pendingHTML = x => `<li class="tile pending" data-pending="${x.key}" data-src="${esc(x.src || '')}"${x.wid ? ` data-wid="${esc(x.wid)}"` : ''}${x.first ? ' data-first="1"' : ''} aria-label="${esc(x.title)}, ${esc(x.tag)}"><div class="cov">${x.fid && epubCovers[x.fid] ? `<img alt="" src="${epubCoverURLs[x.fid] ||= URL.createObjectURL(new Blob([epubCovers[x.fid]]))}">` : `<div class="nocov"${x.fid ? ` data-ecov="${esc(x.fid)}"` : ''}>${esc(x.title)}</div>`}</div>
   ${x.pct != null ? `<div class="bar"><i style="width:${x.pct}%"></i></div>` : ''}<b>${esc(x.title)}</b><small class="tag">${esc(x.tag)}</small></li>`;
 $('#fails').onclick = e => { const b = e.target.closest('[data-dismiss]'); if (!b) return; store.set('failSeen', [...store.get('failSeen', []), b.dataset.dismiss].slice(-200)); b.closest('.fail').remove(); };
 /* library: a Continue card and shelves that fill themselves (home), plus an All books grid with search, filters and sort */
@@ -669,7 +669,7 @@ const coverHTML = b => { const src = coverSrc(b);
 const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
 let libView = 'home', libFilter = 'all', libSort = store.get('libSort', 'read'), libQ = '';
 function bookState(b){ const p = store.get('pos:' + b.id, { t: 0 }), pct = b.duration ? Math.min(100, 100 * (p.t || 0) / b.duration) : 0;
-  return { p, pct, readAt: pct > 0.5 ? p.at || 0 : 0, pin: pct > 0.5 ? 0 : p.pin || 0, started: pct > 0.5, finished: pct >= 98 }; }
+  return { p, pct, readAt: pct > 0.5 ? p.at || 0 : 0, pin: pct > 0.5 ? 0 : p.pin || (b.src && store.get('pos:src:' + b.src, {}).pin) || 0, started: pct > 0.5, finished: pct >= 98 }; }
 function tileHTML(b, opts = {}){
   const st = b.st, left = b.duration - (st.p.t || 0);
   const tag = busy[b.id] != null ? `Downloading ${Math.round(busy[b.id] * 100)}%` : b.stale ? 'Update ready · tap' : st.finished ? 'Finished'
@@ -707,14 +707,17 @@ function render(locals){
       <div style="flex:1;min-width:0"><div class="k">Continue</div><b>${esc(shortTitle(c.title))}</b><small>${esc(c.author || '')}</small>
       <div class="bar"><i style="width:${busy[c.id] != null ? busy[c.id] * 100 : c.st.pct}%"></i></div><small class="tag">${busy[c.id] != null ? 'Downloading ' + Math.round(busy[c.id] * 100) + '%' : c.stale ? 'Update ready · tap' : fmt(c.duration - (c.st.p.t || 0)) + ' left'}</small></div>
       <button class="play" data-play="1" aria-label="Play ${esc(c.title)}"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button></li></ul></div>` : '';
-    const upnext = items.filter(b => !b.st.started && !isMag(b)).sort((a, b) => (b.st.pin - a.st.pin) || byAdded(a, b));
+    const pinOf = x => (store.get('pos:src:' + x.src, {}).pin) || 0;
+    const upnext = [...items.filter(b => !b.st.started && !isMag(b)).map(b => ({ b, pin: b.st.pin, g: 1, added: b.added || 0 })),
+      ...pending.map((x, k) => ({ x, pin: pinOf(x), g: 2, k }))]
+      .sort((a, b) => (b.pin - a.pin) || ((a.pin ? 0 : a.g) - (b.pin ? 0 : b.g)) || (a.g === 1 ? b.added - a.added : a.k - b.k));
     const also = prog.slice(1);
-    const shelves = [['Up next', 'new', upnext],
+    const shelves = [['Up next', 'new', upnext.slice(0, 20)],
       ['Magazines', 'mag', items.filter(isMag).sort((a, b) => (b.st.readAt || b.added || 0) - (a.st.readAt || a.added || 0))], ['Finished', 'done', items.filter(b => b.st.finished).sort(byRead)]];
     $('#shelves').innerHTML = (also.length ? `<div class="shelfh"><h2>Also reading<span>${also.length}</span></h2>${also.length > 3 ? '<button data-see="progress">See all</button>' : ''}</div>
       <ul class="alsolist">${also.slice(0, 3).map(b => `<li class="tile also" data-id="${esc(b.id)}" tabindex="0" aria-label="${esc(b.title)}"><div class="cov">${coverHTML(b)}</div>
-        <div><b>${esc(shortTitle(b.title))}</b><div class="bar"><i style="width:${busy[b.id] != null ? busy[b.id] * 100 : b.st.pct}%"></i></div><small class="tag">${busy[b.id] != null ? 'Downloading ' + Math.round(busy[b.id] * 100) + '%' : b.stale ? 'Update ready · tap' : Math.round(b.st.pct) + '% · ' + fmt(b.duration - (b.st.p.t || 0)) + ' left'}</small></div></li>`).join('')}</ul>` : '') + shelves.filter(x => x[2].length || (x[1] === 'new' && pending.length)).map(([name, f, list]) => `<div class="shelfh"><h2>${name}<span>${list.length + (f === 'new' ? pending.length : 0)}</span></h2><button data-see="${f}">See all</button></div>
-      <ul class="shelfrow"${f === 'new' ? ' data-reorder="1"' : ''}>${list.slice(0, 12).map(b => tileHTML(b)).join('')}${f === 'new' ? pending.map(pendingHTML).join('') : ''}</ul>`).join('');
+        <div><b>${esc(shortTitle(b.title))}</b><div class="bar"><i style="width:${busy[b.id] != null ? busy[b.id] * 100 : b.st.pct}%"></i></div><small class="tag">${busy[b.id] != null ? 'Downloading ' + Math.round(busy[b.id] * 100) + '%' : b.stale ? 'Update ready · tap' : Math.round(b.st.pct) + '% · ' + fmt(b.duration - (b.st.p.t || 0)) + ' left'}</small></div></li>`).join('')}</ul>` : '') + shelves.filter(x => x[2].length).map(([name, f, list]) => `<div class="shelfh"><h2>${name}<span>${f === 'new' ? upnext.length : list.length}</span></h2><button data-see="${f}">See all</button></div>
+      <ul class="shelfrow"${f === 'new' ? ' data-reorder="1"' : ''}>${f === 'new' ? list.map(e => e.b ? tileHTML(e.b) : pendingHTML(e.x)).join('') : list.slice(0, 12).map(b => tileHTML(b)).join('')}</ul>`).join('');
     for (const x of pending) if (x.fid && x.size && epubCovers[x.fid] === undefined) epubCover(x.fid, x.size).then(buf => { if (!buf) return;
       for (const ph of document.querySelectorAll(`[data-ecov="${CSS.escape(x.fid)}"]`)) { const im = document.createElement('img'); im.alt = ''; im.src = epubCoverURLs[x.fid] ||= URL.createObjectURL(new Blob([buf])); ph.replaceWith(im); } });
     $('#allBtn').hidden = false; $('#allBtn').innerHTML = `All books · ${items.length}<span>Search, filters, sort ›</span>`;
@@ -758,15 +761,17 @@ function popMenu(li, title, ops, onPick){
   m.style.left = Math.max(12, Math.min(innerWidth - mw - 12, r.left)) + 'px'; m.style.top = top + 'px';
   m.style.transformOrigin = (top < r.top ? 'bottom' : 'top') + ' left';
   requestAnimationFrame(() => ov.classList.add('open'));
-  const opened = Date.now(); // the click that ends the press lands on the overlay: ignore it
-  ov.onclick = e => { if (Date.now() - opened < 400) return; const b = e.target.closest('[data-op]'); closePop(); if (b) onPick(b.dataset.op); };
+  // the menu opens while your finger is still down: only a fresh tap (one that starts on the menu or the dimmed page) picks or closes
+  let fresh = false; ov.addEventListener('pointerdown', () => { fresh = true; });
+  ov.onclick = e => { if (!fresh) return; const b = e.target.closest('[data-op]'); closePop(); if (b) onPick(b.dataset.op); };
   m.querySelector('button')?.focus();
 }
 function closePop(){ document.querySelector('.popov')?.remove(); }
 addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
 function tileMenu(li){
   const ops = [];
-  if (li.dataset.wid) { if (!li.dataset.first) ops.push(['convnext', 'Convert next', 'pin']); }
+  if (li.dataset.pending) { const pinned = store.get('pos:src:' + li.dataset.src, {}).pin;
+    ops.push(pinned ? ['unpin', 'Remove from front', 'unpin'] : ['pin', 'Read next', 'pin']); }
   else { const b = (window.__items || []).find(x => x.id === li.dataset.id); if (!b) return;
     if (!b.st.started) ops.push(b.st.pin ? ['unpin', 'Remove from front', 'unpin'] : ['pin', 'Read next', 'pin']);
     if (b.local) ops.push(['rmdl', 'Remove download', 'trash', true]); }
@@ -774,24 +779,27 @@ function tileMenu(li){
   const title = li.getAttribute('aria-label')?.split(',')[0] || '';
   popMenu(li, title, ops, async op => {
     const id = li.dataset.id;
-    if (op === 'pin' || op === 'unpin') { const p = store.get('pos:' + id, { t: 0 }); store.set('pos:' + id, { ...p, t: p.t || 0, at: Date.now(), pin: op === 'pin' ? Date.now() : 0 }); schedulePush(); render(window.__locals || []); toast(op === 'pin' ? 'Moved to the front of Up next' : 'Removed from the front'); }
+    if (op === 'pin' || op === 'unpin') { const key = pinKey(li), p = store.get(key, { t: 0 }); store.set(key, { ...p, t: p.t || 0, at: Date.now(), pin: op === 'pin' ? Date.now() : 0 }); schedulePush(); render(window.__locals || []); toast(op === 'pin' ? 'Moved to the front of Up next' : 'Removed from the front');
+      if (op === 'pin' && li.dataset.wid && !li.dataset.first) tileMenu.convNext(li); }
     if (op === 'rmdl') { await delLocal(id).catch(() => {}); refresh(); toast('Download removed. The book stays in your library.'); }
-    if (op === 'convnext') { try { // the Mac takes the Inbox oldest first, so make this one the oldest
-        const t = Math.min(...pending.filter(x => x.wid && x.mt).map(x => Date.parse(x.mt))) - 60000;
-        await g(API + '/files/' + li.dataset.wid, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modifiedTime: new Date(isFinite(t) ? t : Date.now()).toISOString() }) });
-        toast('It will convert next'); loadStatus(); } catch (err) { toast(err.auth ? 'Sign in again, then retry.' : "Couldn't reorder. Try again."); } }
   }); }
 /* press and hold: let go without moving for the menu; or keep holding and drag a cover along Up next to reorder it
    (readable books among themselves, waiting books among themselves: that sets the conversion order) */
 let drag = null, holdLi = null;
-const dragGroup = li => li.dataset.id ? 'li[data-id]' : li.dataset.wid ? 'li[data-wid]' : null;
+tileMenu.convNext = async li => { try { // the Mac takes the Inbox oldest first, so make this one the oldest
+    const t = Math.min(...pending.filter(x => x.wid && x.mt).map(x => Date.parse(x.mt))) - 60000;
+    await g(API + '/files/' + li.dataset.wid, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modifiedTime: new Date(isFinite(t) ? t : Date.now()).toISOString() }) });
+    loadStatus(); } catch (err) { toast(err.auth ? 'Sign in again, then retry.' : "Couldn't reorder. Try again."); } };
+const dragGroup = li => 'li.tile';
+const pinKey = el => el.dataset.id ? 'pos:' + el.dataset.id : 'pos:src:' + el.dataset.src;
 $('#shelf').addEventListener('pointerdown', e => { const li = e.target.closest('li.tile'); if (!li || e.button) return; held = false; holdXY = [e.clientX, e.clientY]; holdLi = null;
   clearTimeout(holdT); holdT = setTimeout(() => { held = true; holdLi = li; navigator.vibrate?.(10);
     const row = li.closest('ul[data-reorder]'), sel = row && dragGroup(li);
     if (row && sel) { const sibs = [...row.querySelectorAll(sel)]; li.classList.add('lifted');
-      drag = { li, row, sibs, from: sibs.indexOf(li), to: sibs.indexOf(li), x0: e.clientX, step: li.offsetWidth + 14, moved: false }; } }, 450); });
-$('#shelf').addEventListener('pointermove', e => {
-  if (drag) { const dx = e.clientX - drag.x0; if (Math.abs(dx) > 6) drag.moved = true; if (!drag.moved) return;
+      drag = { li, row, sibs, from: sibs.indexOf(li), to: sibs.indexOf(li), x0: e.clientX, step: li.offsetWidth + 14, moved: false }; }
+    tileMenu(li); }, 450); });
+addEventListener('pointermove', e => {
+  if (drag) { const dx = e.clientX - drag.x0; if (!drag.moved && Math.abs(dx) > 8) { drag.moved = true; closePop(); } if (!drag.moved) return;
     drag.li.style.transform = `translateX(${dx}px) scale(1.06)`;
     drag.to = Math.max(0, Math.min(drag.sibs.length - 1, drag.from + Math.round(dx / drag.step)));
     drag.sibs.forEach((el, k) => { if (el === drag.li) return; const shift = k > drag.from && k <= drag.to ? -drag.step : k < drag.from && k >= drag.to ? drag.step : 0; el.style.transform = shift ? `translateX(${shift}px)` : ''; });
@@ -801,25 +809,28 @@ $('#shelf').addEventListener('pointermove', e => {
 addEventListener('touchmove', e => { if (drag) e.preventDefault(); }, { passive: false });
 const endHold = async cancel => { clearTimeout(holdT);
   if (drag) { const d = drag; drag = null; d.sibs.forEach(el => { el.style.transform = ''; }); d.li.classList.remove('lifted');
-    if (!d.moved) { if (!cancel) tileMenu(d.li); return; }
+    if (!d.moved) return; // the menu is already open
     if (cancel || d.to === d.from) return;
     const order = d.sibs.slice(); order.splice(d.to, 0, ...order.splice(d.from, 1));
-    if (d.li.dataset.id) { // readable books: pin everything up to where the change happened, in the new order
+    { // pin everything up to where the change happened, in the new order (waiting books by file name, so the spot survives conversion)
       const upto = Math.max(d.from, d.to), now = Date.now();
-      order.forEach((el, k) => { const id = el.dataset.id, p = store.get('pos:' + id, { t: 0 });
-        store.set('pos:' + id, { ...p, t: p.t || 0, at: now, pin: k <= upto ? now - k * 1000 : 0 }); });
+      order.forEach((el, k) => { const key = pinKey(el), p = store.get(key, { t: 0 });
+        store.set(key, { ...p, t: p.t || 0, at: now, pin: k <= upto ? now - k * 1000 : 0 }); });
       schedulePush(); render(window.__locals || []);
-    } else { // waiting books: the Mac takes the oldest first, so restamp their times in the new order
-      const ts = pending.filter(x => x.wid && x.mt).map(x => Date.parse(x.mt)), base = (ts.length ? Math.min(...ts) : Date.now()) - order.length * 60000;
-      try { await Promise.all(order.map((el, k) => g(API + '/files/' + el.dataset.wid, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+    }
+    { // books still waiting convert in the order they now sit in: the Mac takes the oldest first, so restamp their times
+      const before = d.sibs.filter(el => el.dataset.wid).map(el => el.dataset.wid), after = order.filter(el => el.dataset.wid).map(el => el.dataset.wid);
+      if (before.join() === after.join()) return;
+      const ts = pending.filter(x => x.wid && x.mt).map(x => Date.parse(x.mt)), base = (ts.length ? Math.min(...ts) : Date.now()) - after.length * 60000;
+      try { await Promise.all(after.map((wid, k) => g(API + '/files/' + wid, { method: 'PATCH', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ modifiedTime: new Date(base + k * 60000).toISOString() }) }))); toast('Conversion order updated'); loadStatus(); }
       catch (err) { toast(err.auth ? 'Sign in again, then retry.' : "Couldn't reorder. Try again."); }
     }
     return; }
-  if (holdLi && !cancel) { const li = holdLi; holdLi = null; tileMenu(li); } holdLi = null; };
-$('#shelf').addEventListener('pointerup', () => endHold(false));
+  holdLi = null; };
+addEventListener('pointerup', () => endHold(false)); // on the window, so letting go anywhere ends a drag
 $('#shelf').addEventListener('dragstart', e => e.preventDefault()); // no native image dragging on covers
-$('#shelf').addEventListener('pointercancel', () => endHold(true));
+addEventListener('pointercancel', () => endHold(true));
 $('#shelf').addEventListener('click', e => { if (held) { held = false; e.stopPropagation(); e.preventDefault(); } }, true);
 $('#shelf').addEventListener('contextmenu', e => { const li = e.target.closest('li.tile'); if (!li) return; e.preventDefault(); tileMenu(li); });
 const setLib = (view, f) => { libView = view; if (f) libFilter = f; render(window.__locals || []); scrollTo(0, 0); };
@@ -994,15 +1005,20 @@ target.addEventListener('click', e => { const sp = e.target.closest('span[data-i
 bindReadingEvents(text);
 $('#selsave').onclick = () => { if (sel) addHighlight(sel.a, sel.b); sel = null; paintSel(); };
 $('#selcancel').onclick = () => { sel = null; paintSel(); };
+$('#selshare').onclick = () => { if (!sel) return; const a = sel.a, b = sel.b; sel = null; paintSel();
+  sharePassage([{ text: S.slice(a, b + 1).map(x => x.t).join(' '), ch: B.chapters[chOf[a]]?.title || '' }]); };
 $('#hlnow').onclick = () => { if (!B) return; const i = idxAt(au.currentTime); addHighlight(i, i); };
 $('#hlbtn').onclick = hlSheet;
 function hlSheet(){
   const items = Object.entries(hlGet(bookId)).filter(([, h]) => h && !h.del && Number.isInteger(h.s) && h.s < spans.length).sort((x, y) => x[1].s - y[1].s);
   const textOf = h => S.slice(h.s, h.e + 1).map(x => x.t).join(' ');
-  sheet(`<h3>Highlights</h3>${items.length ? `<div class="opts"><button id="hlcopy">Copy all</button></div>` : '<p style="margin:6px;color:var(--mute)">Press and hold a sentence to highlight it, or tap the marker button while listening.</p>'}
-    <div>${items.map(([k, h]) => `<div class="hlitem"><button class="go" data-s="${h.s}"><small>${esc(B.chapters[chOf[h.s]]?.title || '')}</small>${esc(textOf(h))}</button><button class="ghost" data-rm="${esc(k)}" aria-label="Remove highlight">✕</button></div>`).join('')}</div>`,
+  sheet(`<h3>Highlights</h3>${items.length ? `<div class="opts"><button id="hlshare">Share all</button><button id="hlcopy">Copy all</button></div>` : '<p style="margin:6px;color:var(--mute)">Press and hold a sentence to highlight it, or tap the marker button while listening.</p>'}
+    <div>${items.map(([k, h]) => `<div class="hlitem"><button class="go" data-s="${h.s}"><small>${esc(B.chapters[chOf[h.s]]?.title || '')}</small>${esc(textOf(h))}</button><button class="ghost" data-share="${esc(k)}" aria-label="Share highlight"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg></button><button class="ghost" data-rm="${esc(k)}" aria-label="Remove highlight">✕</button></div>`).join('')}</div>`,
     el => el.onclick = async e => {
       const rm = e.target.closest('[data-rm]'); if (rm) { removeHighlight(rm.dataset.rm); hlSheet(); return; }
+      const asText = h => ({ text: textOf(h), ch: B.chapters[chOf[h.s]]?.title || '' });
+      const sh = e.target.closest('[data-share]'); if (sh) { const h = items.find(([k]) => k === sh.dataset.share)?.[1]; if (h) sharePassage([asText(h)]); return; }
+      if (e.target.closest('#hlshare')) { sharePassage(items.map(([, h]) => asText(h))); return; }
       if (e.target.closest('#hlcopy')) { const out = cleanTitle(B.title) + (B.author ? ' - ' + cleanAuthor(B.author) : '') + '\n\n' + items.map(([, h]) => '"' + textOf(h) + '"\n- ' + (B.chapters[chOf[h.s]]?.title || '')).join('\n\n');
         try { await navigator.clipboard.writeText(out); toast('Copied ' + items.length + ' highlights'); } catch { toast('Copy failed'); } return; }
       const go = e.target.closest('[data-s]'); if (!go) return; const i = +go.dataset.s;
@@ -1011,6 +1027,13 @@ function hlSheet(){
 let fromT = 0; const clearFrom = () => { clearTimeout(fromT); if (readFrom >= 0) setCls(readFrom, 'from', false); readFrom = -1; $('#play').setAttribute('aria-label', au.paused ? 'Play' : 'Pause'); };
 
 /* ======================= player ======================= */
+/* share a passage with its source, through the phone's share sheet (falls back to copying) */
+async function sharePassage(texts){
+  const src = shortTitle(cleanTitle(B.title)) + (B.author ? ', ' + cleanAuthor(B.author) : '');
+  const text = texts.map(t => '“' + t.text + '”' + (t.ch ? '\n(' + t.ch + ')' : '')).join('\n\n') + '\n\n- ' + src;
+  try { if (navigator.share) { await navigator.share({ text }); return; } } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(text); toast('Copied to share'); } catch { toast("Couldn't share"); }
+}
 const PLAY = '<path d="M8 5v14l11-7z"/>', PAUSE = '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>';
 async function toggle(){
   if (!B) return;
