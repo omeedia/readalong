@@ -2,6 +2,12 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.5.2 - 2026-12-05
+
+### Fixed
+- **Downloads no longer interrupt your reading (app).** If you open another book while one is downloading, the download finishes quietly with a "downloaded" notice instead of switching you to it.
+- **Switching books keeps each book's place (app).** Opening a book while another was open could save the first book's time as the new book's place, so it opened at a random spot. Each book now opens where you left it.
+
 ## 0.5.1 - 2026-12-05
 
 ### Fixed

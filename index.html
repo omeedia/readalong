@@ -169,7 +169,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.5.1'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.5.2'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -421,8 +421,13 @@ const RATES = [1, 1.1, 1.25, 1.5, 1.75, 2, 0.8, 0.9];
 const idxAt = t => { let lo = 0, hi = starts.length - 1, r = 0; while (lo <= hi) { const m = (lo + hi) >> 1; if (starts[m] <= t + 0.02) { r = m; lo = m + 1; } else hi = m - 1; } return r; };
 const chStart = c => B.chapters[c].start, chEnd = c => c + 1 < B.chapters.length ? B.chapters[c + 1].start : B.duration;
 
+let switching = false, openSeq = 0;
 async function openBook(blob, opts = {}){
-  say('Opening…');
+  say('Opening…'); openSeq++;
+  // save the book that's open now, then ignore audio events until the new book is at its own place
+  // (swapping the audio fires a pause that would otherwise save the old book's time under the new book)
+  if (B && bookId) { au.pause(); savePos(au.currentTime); pushPositions(); }
+  switching = true; const mySeq = openSeq; setTimeout(() => { if (openSeq === mySeq) switching = false; }, 8000); // never stay stuck
   const z = await readZip(blob);
   B = JSON.parse(await z['book.json'].text());
   bookId = opts.id || idOf(B.title, B.duration);
@@ -453,7 +458,7 @@ async function openBook(blob, opts = {}){
   pulled.then(() => { if (!late || bookId !== openedId) return; paintHighlights(); if (au.paused && userScrolledAt < openedAt && au.readyState >= 1) adoptRemotePos(); });
   paintHighlights();
   const t = store.get('pos:' + bookId, { t: 0 }).t || 0, i = idxAt(t);
-  const seekTo = () => { au.currentTime = t; tick(true); };
+  const seekTo = () => { au.currentTime = t; tick(true); switching = false; };
   au.readyState >= 1 ? seekTo() : au.addEventListener('loadedmetadata', seekTo, { once: true });
   mark(i, true); follow = true; readFrom = -1;
   requestAnimationFrame(() => scrollToIdx(i, false));
@@ -537,10 +542,11 @@ $('#shelf').onclick = async e => {
   try {
     if (item.stale) { await delLocal(item.id); item.local = false; }
     if (!item.local) {
-      busy[item.id] = 0; render(await localAll());
+      busy[item.id] = 0; render(await localAll()); const seq = openSeq;
       await downloadBook(item, f => { busy[item.id] = f; const row = document.querySelector(`#shelf li[data-id="${CSS.escape(item.id)}"]`) || li, bar = row.querySelector('.bar i'), tag = row.querySelector('.tag');
         if (bar) bar.style.width = f * 100 + '%'; if (tag) tag.textContent = 'Downloading ' + Math.round(f * 100) + '%'; });
       delete busy[item.id];
+      if (openSeq !== seq || $('#lib').hidden) { toast(cleanTitle(item.title) + ' is downloaded'); if (!$('#lib').hidden) render(await localAll()); return; }
     }
     const b = (await localAll()).find(x => x.id === item.id);
     await openBook(await getFile(b), { id: b.id });
@@ -728,7 +734,7 @@ function adoptRemotePos(){
   const i = idxAt(p.t); au.currentTime = p.t; clearFrom(); mark(i, true); follow = true; scrollToIdx(i, false); tick(true);
   toast('Moved to where you left off');
 }
-function savePos(t){ if (!B || t == null || isNaN(t)) return;
+function savePos(t){ if (!B || switching || t == null || isNaN(t)) return;
   const prev = store.get('pos:' + bookId); if (prev && Math.abs((prev.t || 0) - t) < 1) return;
   store.set('pos:' + bookId, { t, at: Date.now() }); lastSave = Date.now(); schedulePush(); }
 
