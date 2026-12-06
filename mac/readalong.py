@@ -437,6 +437,8 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
     log("Encoding audio...")
     encode_aac((np.fromfile(work / f"ch{cid:04}.f32", dtype=np.float32) for cid in sel), m4a)
 
+    if progress:
+        progress(0.99, "Packaging the book", 0)
     try:
         orig_files = build_original(src, book, [c.get("doc") for c in chs], log=log)
     except Exception as e:

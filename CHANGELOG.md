@@ -2,6 +2,14 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.11.0 - 2026-12-06
+
+### Added
+- **Warnings when your Mac is hot, asleep or stuck (app + converter).** While converting, your Mac now checks in at least once a minute, including during packaging (shown as "Packaging · almost done"). The converting book's label turns orange with a short note when:
+  - "No word from Mac for 12 min · asleep?": it hasn't checked in for 10 minutes, so it's probably asleep or offline.
+  - "No progress for 35 min · stuck?": it's checking in but hasn't moved in 30 minutes. Restarting the converter fixes that.
+  - "Mac is hot, going slower": macOS is slowing the processor for heat (the fanless MacBook Air does this under long conversions).
+
 ## 0.10.5 - 2026-12-06
 
 ### Fixed

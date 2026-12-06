@@ -78,7 +78,7 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
 .popmenu button+button{border-top:1px solid light-dark(rgba(0,0,0,.08),rgba(255,255,255,.08))}
 .popmenu button svg{width:22px;height:22px;flex:none}.popmenu .danger{color:light-dark(#d62f22,#ff6b5e)}
 /* books still converting: faded, not tappable */
-.tile.pending{cursor:default}.tile.pending .cov{opacity:.55}.tile.pending b{color:var(--mute)}
+.tile.pending{cursor:default}.tile .tag.warn{color:var(--warn);font-weight:500}.tile.pending .cov{opacity:.55}.tile.pending b{color:var(--mute)}
 #cont .card{display:flex;gap:14px;align-items:center;padding:16px;border-radius:18px;background:var(--btn);margin-top:14px;cursor:pointer}
 #cont .cov{width:72px;flex:none}
 #cont .k{font-size:12px;font-weight:600;color:var(--acc);text-transform:uppercase;letter-spacing:.06em}
@@ -231,7 +231,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.10.5'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.11.0'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -627,14 +627,22 @@ async function refresh(){
 }
 /* the Mac reports conversion progress about every 15 s; between reports the bar keeps moving at the estimated pace */
 let conv = null;
-function convShown(){ if (!conv) return 0; const s = conv.s, el = (Date.now() - conv.at) / 1000;
+function convShown(){ if (!conv) return 0; const s = conv.s, el = macNote(s)?.text.startsWith('No ') ? 0 : (Date.now() - conv.at) / 1000;
   const p = s.progress || 0, est = s.eta > 0 ? p + (1 - p) * Math.min(1, el / s.eta) : p;
   return Math.max(conv.shown || 0, Math.min(est, p + 0.05, 0.99)); }
-const convTag = () => { const f = conv.shown, left = conv.s.eta > 0 ? Math.max(0, conv.s.eta - (Date.now() - conv.at) / 1000) : 0;
-  return 'Converting ' + Math.round(f * 100) + '%' + (f >= 0.03 && left ? ' · ' + fmt(Math.max(60, left)) + ' left' : ''); };
+/* warnings about the Mac: it reports at least every minute while converting, so silence means asleep, offline or stuck */
+const mins = sec => Math.round(sec / 60) + ' min';
+function macNote(s){ if (!s) return null; const silent = Date.now() / 1000 - (s.updated || 0);
+  if (silent > 600) return { warn: true, text: 'No word from Mac for ' + mins(silent) + ' · asleep?' };
+  if ((s.quiet || 0) > 1800) return { warn: true, text: 'No progress for ' + mins(s.quiet) + ' · stuck?' };
+  if (s.heat === 'hot') return { warn: true, text: 'Mac is hot, going slower' };
+  return null; }
+const convTag = () => { const f = conv.shown, left = conv.s.eta > 0 ? Math.max(0, conv.s.eta - (Date.now() - conv.at) / 1000) : 0, n = macNote(conv.s);
+  if (n && !n.text.startsWith('Mac is hot')) return 'Converting ' + Math.round(f * 100) + '% · ' + n.text;
+  return (conv.s.message === 'Packaging the book' ? 'Packaging · almost done' : 'Converting ' + Math.round(f * 100) + '%' + (f >= 0.03 && left ? ' · ' + fmt(Math.max(60, left)) + ' left' : '')) + (n ? ' · ' + n.text : ''); };
 function paintConv(){ if (!conv) return; conv.shown = convShown();
   for (const t of document.querySelectorAll('[data-pending="cur"]')) { const i = t.querySelector('.bar i'), g = t.querySelector('.tag');
-    if (i) i.style.width = conv.shown * 100 + '%'; if (g) g.textContent = convTag(); } }
+    if (i) i.style.width = conv.shown * 100 + '%'; if (g) { g.textContent = convTag(); g.classList.toggle('warn', !!macNote(conv.s)); } } }
 setInterval(() => { if (!document.hidden && !$('#lib').hidden) paintConv(); }, 1000);
 let waitingNow = false, pending = [];
 const statusTitle = s => s.title ? shortTitle(cleanTitle(s.title)) : cleanFileTitle(s.file);

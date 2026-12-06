@@ -26,7 +26,7 @@ Google Drive layout (created on first run):
     uv run worker.py --auth     one-time Google sign-in (opens the browser)
     uv run worker.py            process the Inbox once (what launchd runs)
 """
-import base64, fcntl, json, os, sys, time, traceback
+import base64, fcntl, json, os, subprocess, sys, threading, time, traceback
 from pathlib import Path
 
 import requests
@@ -244,6 +244,22 @@ def backfill_images(d, ids, status):
 
 
 # ---------------------------------------------------------------- auto-update (approved by Omeed, 2026-12-04)
+_heat = {"at": 0, "v": None}
+def thermal():
+    """'hot' when macOS reports the CPU being slowed for heat (the fanless MacBook Air does this under long loads)."""
+    if time.time() - _heat["at"] < 60:
+        return _heat["v"]
+    v = None
+    try:
+        out = subprocess.run(["pmset", "-g", "therm"], capture_output=True, text=True, timeout=5).stdout
+        lim = [int(x.split("=")[1]) for x in out.splitlines() if "CPU_Speed_Limit" in x and "=" in x]
+        if (lim and lim[0] < 100) or "warning level set to" in out.lower() and "level set to 0" not in out.lower():
+            v = "hot"
+    except Exception:
+        pass
+    _heat.update(at=time.time(), v=v)
+    return v
+
 def self_update(conf):
     """Each run (every ~5 minutes), ask GitHub for the newest commit on main - one tiny request.
     Only when it changed are the converter files fetched and installed; they're used from the next run.
@@ -303,13 +319,30 @@ def run_once():
                       key=lambda f: f["modifiedTime"])
     queue = inbox()
 
-    def status(**s):
+    last = {"s": None, "at": 0, "real": time.time()}
+    def status(_beat=False, **s):
         nonlocal status_id
-        s.update(updated=time.time(), queue=[f["name"] for f in queue])
+        if not _beat:
+            last["real"] = time.time()
+        s.update(updated=time.time(), queue=[f["name"] for f in queue], quiet=int(time.time() - last["real"]))
+        heat = thermal()
+        if heat:
+            s["heat"] = heat
+        last["s"], last["at"] = dict(s), time.time()
         try:
             status_id = d.put_json("status.json", root, s, status_id)
         except Exception as e:
             log("status update failed:", e)
+    # heartbeat: some steps (packaging, encoding, uploading) report no progress for minutes;
+    # re-send the last status every minute so the app can tell "slow" from "stuck or asleep"
+    beat_stop = threading.Event()
+    def beat():
+        while not beat_stop.wait(60):
+            s = last["s"]
+            if s and s.get("state") in ("converting", "uploading", "updating") and time.time() - last["at"] > 50:
+                s = {k: v for k, v in s.items() if k not in ("updated", "queue", "heat", "quiet")}
+                status(_beat=True, **s)
+    threading.Thread(target=beat, daemon=True).start()
 
     if not queue:
         backfill_images(d, ids, status)
