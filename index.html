@@ -62,6 +62,8 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
 .hbtns{display:flex;gap:8px;align-self:center}
 .round{width:44px;height:44px;border-radius:22px;padding:0;display:grid;place-items:center;background:var(--btn);color:var(--ink);cursor:pointer;position:relative}
 .round.acc{background:var(--acc);color:var(--bg)}.round input{position:absolute;opacity:0;width:1px;height:1px}
+/* books still converting: faded, not tappable */
+.tile.pending{cursor:default}.tile.pending .cov{opacity:.55}.tile.pending b{color:var(--mute)}
 #cont .card{display:flex;gap:14px;align-items:center;padding:16px;border-radius:18px;background:var(--btn);margin-top:14px;cursor:pointer}
 #cont .cov{width:72px;flex:none}
 #cont .k{font-size:12px;font-weight:600;color:var(--acc);text-transform:uppercase;letter-spacing:.06em}
@@ -211,7 +213,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.6.4'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.7.0'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -576,31 +578,32 @@ let conv = null;
 function convShown(){ if (!conv) return 0; const s = conv.s, el = (Date.now() - conv.at) / 1000;
   const p = s.progress || 0, est = s.eta > 0 ? p + (1 - p) * Math.min(1, el / s.eta) : p;
   return Math.max(conv.shown || 0, Math.min(est, p + 0.05, 0.99)); }
-function paintConv(){ if (!conv || $('#status').hidden) return; const f = conv.shown = convShown(), s = conv.s;
-  const left = s.eta > 0 ? Math.max(0, s.eta - (Date.now() - conv.at) / 1000) : 0;
-  const b = $('#status b'), sm = $('#status small'), i = $('#status .bar i'); if (!b || !i) return;
-  b.textContent = 'Converting ' + statusTitle(s) + ' · ' + Math.round(f * 100) + '%'; i.style.width = f * 100 + '%';
-  if (sm && left && f >= 0.03) sm.textContent = 'About ' + fmt(Math.max(60, left)) + ' left'; }
+const convTag = () => { const f = conv.shown, left = conv.s.eta > 0 ? Math.max(0, conv.s.eta - (Date.now() - conv.at) / 1000) : 0;
+  return 'Converting ' + Math.round(f * 100) + '%' + (f >= 0.03 && left ? ' · ' + fmt(Math.max(60, left)) + ' left' : ''); };
+function paintConv(){ if (!conv) return; conv.shown = convShown();
+  for (const t of document.querySelectorAll('[data-pending="cur"]')) { const i = t.querySelector('.bar i'), g = t.querySelector('.tag');
+    if (i) i.style.width = conv.shown * 100 + '%'; if (g) g.textContent = convTag(); } }
 setInterval(() => { if (!document.hidden && !$('#lib').hidden) paintConv(); }, 1000);
-let waitingNow = false;
+let waitingNow = false, pending = [];
 const statusTitle = s => s.title ? shortTitle(cleanTitle(s.title)) : cleanFileTitle(s.file);
+/* books on their way: the one converting and the EPUBs waiting in the Inbox (as Drive has it now), shown as faded tiles at the front of Up next */
 function showStatus(s, q){
-  const el = $('#status'), fails = $('#fails');
-  // waiting = the Inbox as Drive has it now (falls back to the Mac's list), minus the book being converted
+  $('#status').hidden = true;
   const cur = s && (s.state === 'converting' || s.state === 'uploading') && Date.now() / 1000 - s.updated < 6 * 3600 ? s : null;
   const waiting = (q ? q.waiting : (s?.queue || [])).filter(n => !cur || n !== cur.file);
-  waitingNow = waiting.length > 0; if (s) s.queue = waiting;
-  fails.innerHTML = (q?.failed || []).map(x => `<div class="fail"><div><b>Couldn't convert ${esc(cleanFileTitle(x.name))}</b><small>${esc(x.why || 'Something went wrong while converting.')} It's in ReadAlong › Failed in your Drive.</small></div>
+  waitingNow = waiting.length > 0;
+  $('#fails').innerHTML = (q?.failed || []).map(x => `<div class="fail"><div><b>Couldn't convert ${esc(cleanFileTitle(x.name))}</b><small>${esc(x.why || 'Something went wrong while converting.')} It's in ReadAlong › Failed in your Drive.</small></div>
     <button class="ghost" data-dismiss="${esc(x.id)}" aria-label="Dismiss">✕</button></div>`).join('');
-  if (cur && cur.state === 'converting') { if (!conv || conv.s.file !== cur.file) conv = { s: cur, at: Date.now(), shown: 0 }; else conv = { s: cur, at: Date.now(), shown: Math.max(conv.shown || 0, cur.progress || 0) }; } else conv = null;
-  const next = waiting.length ? ` · Next: ${esc(cleanFileTitle(waiting[0]))}${waiting.length > 1 ? ` and ${waiting.length - 1} more` : ''}` : '';
-  if (cur && cur.state === 'converting') { el.hidden = false; el.innerHTML = `<b>Converting ${esc(statusTitle(cur))} · ${Math.round((cur.progress || 0) * 100)}%</b>
-    <small>${(cur.progress || 0) < 0.03 ? 'Estimating time left…' : cur.eta ? 'About ' + fmt(cur.eta) + ' left' : esc(cur.message || '')}</small><div class="bar"><i style="width:${Math.round((cur.progress || 0) * 100)}%"></i></div>${next ? `<small class="next">${next.slice(3)}</small>` : ''}`; paintConv(); return; }
-  if (cur) { el.hidden = false; el.innerHTML = `<b>Finishing ${esc(statusTitle(cur))}</b><small>Uploading to your Library${next}</small>`; return; }
-  if (s && s.state === 'updating' && Date.now() / 1000 - s.updated < 3600) { el.hidden = false; el.innerHTML = `<b>Adding pictures to ${esc(statusTitle(s))}</b><small>${waiting.length ? waiting.length + ' new book' + (waiting.length > 1 ? 's' : '') + ' waiting next' : 'Re-download it afterwards to see them. Your place and highlights are kept.'}</small>`; return; }
-  if (waiting.length) { el.hidden = false; el.innerHTML = `<b>Waiting: ${esc(cleanFileTitle(waiting[0]))}${waiting.length > 1 ? ` and ${waiting.length - 1} more` : ''}</b><small>Your Mac checks the Inbox every 5 minutes and starts converting then. It needs to be awake and online.</small>`; return; }
-  el.hidden = true;
+  if (cur && cur.state === 'converting') { if (!conv || conv.s.file !== cur.file) conv = { s: cur, at: Date.now(), shown: 0 }; else conv = { s: cur, at: Date.now(), shown: Math.max(conv.shown || 0, cur.progress || 0) }; conv.shown = convShown(); } else conv = null;
+  const ord = n => ['', '1st', '2nd', '3rd'][n] || n + 'th';
+  const next = [];
+  if (cur) next.push({ key: 'cur', title: statusTitle(cur), tag: cur.state === 'uploading' ? 'Finishing…' : convTag(), pct: cur.state === 'uploading' ? 100 : conv.shown * 100 });
+  waiting.forEach((n, k) => next.push({ key: 'w' + k, title: cleanFileTitle(n), tag: cur ? (k ? 'Waiting · ' + ord(k + 1) + ' in line' : 'Up next to convert') : k ? 'Waiting · ' + ord(k + 1) + ' in line' : 'Waiting for your Mac', pct: null }));
+  const sig = JSON.stringify(next.map(x => [x.key, x.title, x.tag.startsWith('Converting') ? 'c' : x.tag]));
+  pending = next; if (sig !== showStatus.sig) { showStatus.sig = sig; if (!$('#lib').hidden) render(window.__locals || []); }
 }
+const pendingHTML = x => `<li class="tile pending" data-pending="${x.key}" aria-label="${esc(x.title)}, ${esc(x.tag)}"><div class="cov"><div class="nocov">${esc(x.title)}</div></div>
+  ${x.pct != null ? `<div class="bar"><i style="width:${x.pct}%"></i></div>` : ''}<b>${esc(x.title)}</b><small class="tag">${esc(x.tag)}</small></li>`;
 $('#fails').onclick = e => { const b = e.target.closest('[data-dismiss]'); if (!b) return; store.set('failSeen', [...store.get('failSeen', []), b.dataset.dismiss].slice(-200)); b.closest('.fail').remove(); };
 /* library: a Continue card and shelves that fill themselves (home), plus an All books grid with search, filters and sort */
 const isMag = b => /\b(no\.|issue|vol\.?)\s*\d/i.test(b.rawTitle || b.title || '');
@@ -644,7 +647,7 @@ function render(locals){
   const sh = $('#shelf');
   window.__items = items;
   $('#homeV').hidden = libView !== 'home'; $('#allV').hidden = libView !== 'all';
-  if (!items.length) { $('#cont').innerHTML = `<p class="empty">${token() ? 'No books yet. Tap <strong>+</strong> to add an EPUB. It goes to your Mac for converting and shows up here when it\'s ready.' : 'Sign in to see your library.'}</p>`;
+  if (!items.length && !pending.length) { $('#cont').innerHTML = `<p class="empty">${token() ? 'No books yet. Tap <strong>+</strong> to add an EPUB. It goes to your Mac for converting and shows up here when it\'s ready.' : 'Sign in to see your library.'}</p>`;
     $('#shelves').innerHTML = ''; $('#allBtn').hidden = true; if (libView === 'all') $('#grid').innerHTML = ''; return; }
   if (libView === 'home') {
     const byRead = (a, b) => b.st.readAt - a.st.readAt, byAdded = (a, b) => (b.added || 0) - (a.added || 0);
@@ -657,8 +660,8 @@ function render(locals){
       <button class="play" data-play="1" aria-label="Play ${esc(c.title)}"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button></li></ul></div>` : '';
     const shelves = [['In progress', 'progress', prog.slice(1)], ['Up next', 'new', items.filter(b => !b.st.started && !isMag(b)).sort(byAdded)],
       ['Magazines', 'mag', items.filter(isMag).sort((a, b) => (b.st.readAt || b.added || 0) - (a.st.readAt || a.added || 0))], ['Finished', 'done', items.filter(b => b.st.finished).sort(byRead)]];
-    $('#shelves').innerHTML = shelves.filter(x => x[2].length).map(([name, f, list]) => `<div class="shelfh"><h2>${name}<span>${f === 'progress' ? list.length + 1 : list.length}</span></h2><button data-see="${f}">See all</button></div>
-      <ul class="shelfrow">${list.slice(0, 12).map(b => tileHTML(b)).join('')}</ul>`).join('');
+    $('#shelves').innerHTML = shelves.filter(x => x[2].length || (x[1] === 'new' && pending.length)).map(([name, f, list]) => `<div class="shelfh"><h2>${name}<span>${f === 'progress' ? list.length + 1 : list.length + (f === 'new' ? pending.length : 0)}</span></h2><button data-see="${f}">See all</button></div>
+      <ul class="shelfrow">${f === 'new' ? pending.map(pendingHTML).join('') : ''}${list.slice(0, 12).map(b => tileHTML(b)).join('')}</ul>`).join('');
     $('#allBtn').hidden = false; $('#allBtn').innerHTML = `All books · ${items.length}<span>Search, filters, sort ›</span>`;
   } else {
     const n = f => { const k = libFilter; libFilter = f; const v = filterBooks(items).length; libFilter = k; return v; };

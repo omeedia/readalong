@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.7.0 - 2026-12-05
+
+### Changed
+- **Books on their way show on the Up next shelf (app).** The book being converted and any waiting in the Inbox appear as faded covers at the front of **Up next**, labelled "Converting 43% · 1 h left", "Waiting · 2nd in line" or "Waiting for your Mac". They turn into normal books when ready. This replaces the converting card at the top of the library. Failed conversions still get their own card.
+
 ## 0.6.4 - 2026-12-05
 
 ### Fixed
