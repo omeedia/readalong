@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.10.5 - 2026-12-06
+
+### Fixed
+- **Converter fixes apply between books (converter).** Your Mac used to check for converter updates only when it started working through the Inbox, so a long queue could run on old code for hours. It now checks after every book and restarts on the new code before starting the next one.
+
 ## 0.10.4 - 2026-12-06
 
 ### Fixed

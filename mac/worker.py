@@ -353,8 +353,13 @@ def run_once():
                 log("could not move failed file:", e)
             status(state="failed", file=name, message=err.strip().splitlines()[-1][:300])
             src.unlink(missing_ok=True)
+            if self_update(conf):
+                status(state="idle", last=name); return  # restart on the new code before the next book
             queue = inbox()
             continue
+        # a long queue can run for hours: pick up converter fixes between books, not only between runs
+        if self_update(conf):
+            status(state="idle", last=name); return  # launchd starts the worker again within 5 minutes, on the new code
         # re-read the Inbox: picks up books added while converting, and any reordering from the app
         queue = inbox()
     status(state="idle", last=name)
