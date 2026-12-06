@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.4.1 - 2026-12-05
+
+### Fixed
+- **Offline use (app).** A mistake in the 0.4.0 updates left the app's offline helper empty, so the app needed a connection to open. It opens offline again. Downloaded books were never affected.
+
 ## 0.4.0 - 2026-12-05
 
 ### Changed
