@@ -2,6 +2,16 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.8.0 - 2026-12-05
+
+### Added
+- **Choose what you read next (app).** Press and hold a cover in Up next (or right-click on a computer) and tap **Read next** to move it to the front. It stays there until you start it or take it off the front, and the order syncs across your devices.
+- **Choose what converts next (app + converter).** Press and hold a waiting book and tap **Convert this next**. Your Mac now re-checks the order after each book, so the change applies as soon as the current book finishes.
+- **Remove download** is also in the press-and-hold menu.
+
+### Changed
+- **"Also reading" replaces the In progress shelf (app).** Under the Continue card, your other books in progress are compact rows with progress and time left, instead of a second row of covers repeating the first.
+
 ## 0.7.0 - 2026-12-05
 
 ### Changed

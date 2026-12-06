@@ -296,8 +296,12 @@ def run_once():
     root = d.folder("ReadAlong")
     ids = {n: d.folder(n, root) for n in ("Inbox", "Library", "Done", "Failed")}
     status_id = d.find("status.json", root)
-    queue = sorted([f for f in d.ls(ids["Inbox"]) if f["name"].lower().endswith(".epub")],
-                   key=lambda f: f["modifiedTime"])
+    tried = set()
+    def inbox():
+        # oldest first; the app can move a book to the front by giving it an earlier modified time
+        return sorted([f for f in d.ls(ids["Inbox"]) if f["name"].lower().endswith(".epub") and f["id"] not in tried],
+                      key=lambda f: f["modifiedTime"])
+    queue = inbox()
 
     def status(**s):
         nonlocal status_id
@@ -314,7 +318,7 @@ def run_once():
     import readalong
     inbox_dir = HOME / "work" / "inbox"; inbox_dir.mkdir(parents=True, exist_ok=True)
     while queue:
-        f = queue.pop(0)
+        f = queue.pop(0); tried.add(f["id"])
         name = f["name"]
         log("Converting", name)
         status(state="converting", file=name, progress=0, message="Starting", eta=None)
@@ -347,10 +351,10 @@ def run_once():
                 log("could not move failed file:", e)
             status(state="failed", file=name, message=err.strip().splitlines()[-1][:300])
             src.unlink(missing_ok=True)
+            queue = inbox()
             continue
-        # pick up anything added while converting
-        seen = {x["id"] for x in queue}
-        queue += [x for x in d.ls(ids["Inbox"]) if x["name"].lower().endswith(".epub") and x["id"] not in seen]
+        # re-read the Inbox: picks up books added while converting, and any reordering from the app
+        queue = inbox()
     status(state="idle", last=name)
 
 
