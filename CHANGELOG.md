@@ -2,6 +2,12 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.8.1 - 2026-12-05
+
+### Changed
+- **Covers for books still converting (app).** Books waiting or converting show their real cover, read straight from the EPUB in your Drive Inbox, instead of a plain title card.
+- **Books on their way sit at the end of Up next (app),** after the books you can already read.
+
 ## 0.8.0 - 2026-12-05
 
 ### Added
