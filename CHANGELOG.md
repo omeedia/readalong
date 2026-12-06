@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.10.1 - 2026-12-05
+
+### Fixed
+- **Selection bar fits narrow screens (app).** On small screens such as the Duo's outer screen, the bar shows just Highlight, Share and Cancel instead of running off both edges.
+
 ## 0.10.0 - 2026-12-05
 
 ### Added

@@ -142,6 +142,8 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
 #selbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 150px);z-index:7;display:flex;gap:8px;padding:8px;border-radius:18px;background:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.3);white-space:nowrap}
 #selbar button{background:none;color:var(--bg);font-weight:600;font-size:15px}
 #selbar small{color:var(--bg);opacity:.7;align-self:center;font-size:12.5px;padding:0 4px}
+#selbar{max-width:calc(100vw - 24px)}#selbar button{padding:0 12px}
+@media (max-width:560px){#selinfo{display:none}} /* narrow screens (the Duo's outer screen): just the buttons */
 .hlitem{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:start;border-top:1px solid var(--line);padding:10px 2px}
 .hlitem button.go{background:none;text-align:left;padding:4px 6px;font:400 16px/1.45 Literata,Georgia,serif;border-radius:8px}
 .hlitem small{display:block;color:var(--mute);font:12.5px/1.4 Inter,sans-serif;margin-bottom:3px}
@@ -228,7 +230,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.10.0'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.10.1'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
