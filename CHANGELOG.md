@@ -2,6 +2,13 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.6.0 - 2026-12-05
+
+### Changed
+- **New library home (app).** A **Continue** card at the top picks up your current book, with a play button that starts listening in one tap. Below it, shelves fill themselves: **In progress**, **Up next** (added but not started), **Magazines** and **Finished**, each scrolling sideways with a **See all** link. A small tick on a cover means the book is on this device.
+- **All books (app).** A grid of every book with search (title or author), filters (In progress, Not started, Finished, Magazines, On this device) and sorting (recently read, recently added, title, author, length). The grid adds columns on wider screens such as an unfolded Duo. To remove a download, open **On this device** and tap ✕ on the cover.
+- **Search and Add buttons** sit at the top of the library, replacing the big Add an EPUB button.
+
 ## 0.5.2 - 2026-12-05
 
 ### Fixed
