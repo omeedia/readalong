@@ -167,6 +167,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
+const APP_V = 19; // keep in step with sw.js
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -614,20 +615,24 @@ function firstVisible(){
   while (lo <= hi) { const m = (lo + hi) >> 1; if (spans[m].getBoundingClientRect().top < y) lo = m + 1; else { r = m; hi = m - 1; } }
   return r;
 }
-const userScroll = () => { if (!B || $('#reader').hidden) return; userScrolledAt = Date.now(); if (!au.paused) { follow = false; $('#back').hidden = false; } };
+const userScroll = () => { if (!B || $('#reader').hidden) return; userScrolledAt = Date.now(); if (lockUntil) { lockUntil = 0; anchor = null; } if (!au.paused) { follow = false; $('#back').hidden = false; } };
 addEventListener('touchmove', userScroll, { passive: true }); addEventListener('wheel', userScroll, { passive: true });
 /* keep your place when the screen rotates or the window is resized: remember which sentence sat where,
    and after the text reflows put it back (or back on the spoken sentence while listening) */
-let anchor = null, anchorRAF = 0, resizeT = 0;
-function noteAnchor(){ if (!B || $('#reader').hidden || !spans.length) return;
+let anchor = null, anchorRAF = 0, lockUntil = 0, lockT = 0;
+function noteAnchor(){ if (!B || $('#reader').hidden || !spans.length || Date.now() < lockUntil) return;
   if (anchor && anchor.w !== innerWidth) return; // width changed: a reflow is in progress, keep the old anchor
   const i = firstVisible(); anchor = { i, top: spans[i].getBoundingClientRect().top, w: innerWidth }; }
-addEventListener('scroll', () => { cancelAnimationFrame(anchorRAF); anchorRAF = requestAnimationFrame(noteAnchor); }, { passive: true });
+addEventListener('scroll', () => { if (Date.now() < lockUntil) return restoreAnchor();
+  cancelAnimationFrame(anchorRAF); anchorRAF = requestAnimationFrame(noteAnchor); }, { passive: true });
 function restoreAnchor(){ if (!B || $('#reader').hidden || !spans.length) return;
-  if (!au.paused && follow) scrollToIdx(cur, false);
-  else if (anchor && spans[anchor.i]) scrollBy(0, spans[anchor.i].getBoundingClientRect().top - anchor.top);
-  anchor = null; noteAnchor(); }
-const onResize = () => { clearTimeout(resizeT); requestAnimationFrame(restoreAnchor); resizeT = setTimeout(restoreAnchor, 350); };
+  if (cur >= 0 && (au.paused ? readFrom < 0 && !(anchor && Math.abs(anchor.i - cur) > 2) : follow)) scrollToIdx(cur, false); // keep the spoken sentence in view unless you've scrolled away from it
+  else if (anchor && spans[anchor.i]) { const d = spans[anchor.i].getBoundingClientRect().top - anchor.top; if (Math.abs(d) > 2) scrollBy(0, d); } }
+/* iOS (and the Duo's fold) resize in several steps and adjust the scroll itself after the rotation animation,
+   so for 1.5 s after the last resize keep putting the same sentence back, unless you start scrolling */
+let lastW = innerWidth;
+const onResize = () => { if (innerWidth === lastW) return; lastW = innerWidth; lockUntil = Date.now() + 1500; requestAnimationFrame(restoreAnchor);
+  clearTimeout(lockT); lockT = setTimeout(() => { restoreAnchor(); lockUntil = 0; anchor = null; noteAnchor(); }, 1500); };
 addEventListener('resize', onResize); addEventListener('orientationchange', onResize);
 addEventListener('scroll', () => { if (!B || $('#reader').hidden || !au.paused || Date.now() - userScrolledAt > 2500) return;
   if (readFrom >= 0) setCls(readFrom, 'from', false); readFrom = firstVisible();
@@ -764,7 +769,8 @@ function settingsSheet(){
   const fs = store.get('fs', 20);
   sheet(`${B?.layout?.original ? `<h3>Layout</h3><div class="opts"><button data-view="clean" class="${view === 'clean' ? 'cur' : ''}">Clean</button><button data-view="original" class="${view === 'original' ? 'cur' : ''}">Original</button></div>` : ''}<h3>Text size</h3><div class="opts">${SIZES.map(s => `<button data-fs="${s}" class="${s === fs ? 'cur' : ''}" style="font-family:Literata,serif;font-size:${s - 3}px">Aa</button>`).join('')}</div>
     <h3>Sleep timer</h3><div class="opts">${[['Off', 0], ['15 min', 15], ['30 min', 30], ['45 min', 45], ['End of chapter', -1]].map(([l, m]) =>
-      `<button data-sl="${m}" class="${(m === 0 && !sleepAt && !sleepEOC) || (m === -1 && sleepEOC) ? 'cur' : ''}">${l}</button>`).join('')}</div>`,
+      `<button data-sl="${m}" class="${(m === 0 && !sleepAt && !sleepEOC) || (m === -1 && sleepEOC) ? 'cur' : ''}">${l}</button>`).join('')}</div>
+    <p style="margin:18px 0 0;font-size:12px;opacity:.5">App version ${APP_V}</p>`,
     el => el.onclick = e => { const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.view) { setView(b.dataset.view); settingsSheet(); return; }
       if (b.dataset.fs) { const anchor = cur; store.set('fs', +b.dataset.fs); document.documentElement.style.setProperty('--fs', b.dataset.fs + 'px'); scrollToIdx(anchor, false); }

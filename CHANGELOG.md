@@ -6,7 +6,8 @@ What changed for people using ReadAlong, newest first. "Converter" changes reach
 
 ### Fixed
 - **"Play from here" picks the sentence you're actually reading (app).** When you scroll on your own, the starting point is now the first sentence that begins a little below the top bar, instead of the line half-hidden under it. That's also where the app keeps the spoken sentence while listening, so your place lands where your eyes are. The underline marking that sentence now appears only after 30 seconds without scrolling, so it stays out of the way while you read; Play still starts from there right away.
-- **Rotating or resizing keeps your place (app).** Turning the device or resizing the window no longer jumps to a random spot. While listening it stays on the spoken sentence; while reading it keeps the sentence you were on in the same spot on screen.
+- **Rotating, folding or resizing keeps your place (app).** Turning the device, opening or closing a foldable, or resizing the window no longer jumps to a random spot. If you haven't scrolled away, it stays on the spoken sentence; otherwise it keeps the sentence you were reading in the same spot on screen. It holds that place through the whole rotation, since iOS moves the page again after the animation finishes.
+- **App version (app).** The version number now shows at the bottom of the **Aa** menu, so you can check a device has the latest update.
 
 ## 2026-12-04
 
