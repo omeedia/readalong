@@ -148,6 +148,7 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
 .hlitem button.go{background:none;text-align:left;padding:4px 6px;font:400 16px/1.45 Literata,Georgia,serif;border-radius:8px}
 .hlitem small{display:block;color:var(--mute);font:12.5px/1.4 Inter,sans-serif;margin-bottom:3px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);z-index:8;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;font-size:14px;font-weight:500;box-shadow:0 4px 18px rgba(0,0,0,.25)}
+body.reflowing #text,body.reflowing #orig{opacity:0;transition:none}#text,#orig{transition:opacity .18s}
 #dock{position:fixed;left:0;right:0;bottom:auto;top:var(--vvh,100dvh);transform:translateY(-100%);z-index:5;background:var(--dock);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:10px 14px calc(env(safe-area-inset-bottom) + 10px)}
 .dk{max-width:560px;margin:0 auto}
 .times{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
@@ -230,7 +231,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.10.3'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.10.4'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -943,7 +944,7 @@ function setView(v, quiet){
 function mark(i, quiet){
   if (i === cur) return;
   if (cur >= 0) setCls(cur, 'on', false); cur = i; setCls(cur, 'on', true);
-  if (!quiet && follow && !document.hidden) scrollToIdx(i, true);
+  if (!quiet && follow && !document.hidden) scrollToIdx(i, Date.now() >= lockUntil);
   const c = chOf[i] ?? 0; if ($('#chbtn').dataset.c != c) { $('#chbtn').dataset.c = c; $('#chbtn').textContent = B.chapters[c].title; updateMeta(); }
 }
 function scrollToIdx(i, smooth){
@@ -980,10 +981,17 @@ setVVH(); for (const ev of ['resize', 'orientationchange', 'pageshow']) addEvent
 window.visualViewport?.addEventListener('resize', setVVH); window.visualViewport?.addEventListener('scroll', setVVH);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setVVH(); });
 let lastW = innerWidth;
-const onResize = () => { if (innerWidth === lastW) return; lastW = innerWidth; lockUntil = Date.now() + 1500; requestAnimationFrame(restoreAnchor);
-  clearTimeout(lockT); lockT = setTimeout(() => { restoreAnchor(); lockUntil = 0; anchor = null; noteAnchor(); }, 1500); };
+/* while the screen turns, the text is hidden for a moment so the reflow and iOS's own scroll adjustments don't show;
+   it comes back, already at your sentence, once the size has held still */
+let reflowTs = [];
+const onResize = () => { if (innerWidth === lastW) return; lastW = innerWidth;
+  const reading = B && !$('#reader').hidden; if (reading) document.body.classList.add('reflowing');
+  lockUntil = Date.now() + 1200; requestAnimationFrame(restoreAnchor);
+  reflowTs.forEach(clearTimeout); clearTimeout(lockT);
+  reflowTs = [150, 450].map(t => setTimeout(restoreAnchor, t));
+  lockT = setTimeout(() => { restoreAnchor(); lockUntil = 0; anchor = null; noteAnchor(); document.body.classList.remove('reflowing'); }, 800); };
 addEventListener('resize', onResize); addEventListener('orientationchange', onResize);
-addEventListener('scroll', () => { if (!B || $('#reader').hidden || !au.paused || Date.now() - userScrolledAt > 2500) return;
+addEventListener('scroll', () => { if (!B || $('#reader').hidden || !au.paused || Date.now() - userScrolledAt > 2500 || Date.now() < lockUntil) return;
   if (readFrom >= 0) setCls(readFrom, 'from', false); readFrom = firstVisible();
   clearTimeout(fromT); if (Math.abs(readFrom - cur) > 2) { const i = readFrom; fromT = setTimeout(() => { if (readFrom === i) setCls(i, 'from', true); }, 30000); /* underline only after 30 s without scrolling, so it doesn't distract while reading */ $('#play').setAttribute('aria-label', 'Play from here'); } else readFrom = -1;
   savePos(starts[readFrom >= 0 ? readFrom : cur]); }, { passive: true });

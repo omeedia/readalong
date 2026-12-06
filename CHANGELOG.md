@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.10.4 - 2026-12-06
+
+### Fixed
+- **Smoother rotating and unfolding (app).** While the screen changes size, the text fades out for a moment and comes back already at your sentence, instead of visibly jumping around as it reflows. Scrolling caused by the reflow no longer moves your "play from here" spot or saves a wrong place, and while listening the page doesn't try to glide to the next sentence mid-rotation.
+
 ## 0.10.3 - 2026-12-06
 
 ### Fixed
