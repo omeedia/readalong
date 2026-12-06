@@ -4,6 +4,9 @@ What changed for people using ReadAlong, newest first. "Converter" changes reach
 
 ## 2026-12-05
 
+### Changed
+- **New Home Screen icon (app).** A simpler open-book icon with one bold highlight and a soft glass-style gradient, designed to stay clear in iOS 26's Liquid Glass Dark, Tinted and Clear icon styles. iOS keeps the icon from when you added the app, so to get the new one, add ReadAlong to your Home Screen again from Safari. A new Home Screen copy has its own storage: sign in once and your place and highlights sync back, but downloaded books need downloading again. The source is in `design/icon.svg`.
+
 ### Fixed
 - **"Play from here" picks the sentence you're actually reading (app).** When you scroll on your own, the starting point is now the first sentence that begins a little below the top bar, instead of the line half-hidden under it. That's also where the app keeps the spoken sentence while listening, so your place lands where your eyes are. The underline marking that sentence now appears only after 30 seconds without scrolling, so it stays out of the way while you read; Play still starts from there right away.
 - **Rotating, folding or resizing keeps your place (app).** Turning the device, opening or closing a foldable, or resizing the window no longer jumps to a random spot. If you haven't scrolled away, it stays on the spoken sentence; otherwise it keeps the sentence you were reading in the same spot on screen. It holds that place through the whole rotation, since iOS moves the page again after the animation finishes.
