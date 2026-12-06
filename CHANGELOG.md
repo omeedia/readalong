@@ -1,8 +1,8 @@
 # Changelog
 
-What changed for people using ReadAlong, newest first. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
+What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
-## 2026-12-05
+## 0.4.0 - 2026-12-05
 
 ### Changed
 - **New Home Screen icon (app).** A simpler open-book icon with one bold highlight and a soft glass-style gradient, designed to stay clear in iOS 26's Liquid Glass Dark, Tinted and Clear icon styles. iOS keeps the icon from when you added the app, so to get the new one, add ReadAlong to your Home Screen again from Safari. A new Home Screen copy has its own storage: sign in once and your place and highlights sync back, but downloaded books need downloading again. The source is in `design/icon.svg`.
@@ -10,9 +10,9 @@ What changed for people using ReadAlong, newest first. "Converter" changes reach
 ### Fixed
 - **"Play from here" picks the sentence you're actually reading (app).** When you scroll on your own, the starting point is now the first sentence that begins a little below the top bar, instead of the line half-hidden under it. That's also where the app keeps the spoken sentence while listening, so your place lands where your eyes are. The underline marking that sentence now appears only after 30 seconds without scrolling, so it stays out of the way while you read; Play still starts from there right away.
 - **Rotating, folding or resizing keeps your place (app).** Turning the device, opening or closing a foldable, or resizing the window no longer jumps to a random spot. If you haven't scrolled away, it stays on the spoken sentence; otherwise it keeps the sentence you were reading in the same spot on screen. It holds that place through the whole rotation, since iOS moves the page again after the animation finishes.
-- **App version (app).** The version number now shows at the bottom of the **Aa** menu, so you can check a device has the latest update.
+- **App version (app).** The version (for example 0.4.0) shows at the bottom of the **Aa** menu, so you can check a device has the latest update.
 
-## 2026-12-04
+## 0.3.0 - 2026-12-04
 
 ### Fixed
 - **Reading position across devices (app).** Your place no longer gets overwritten by an older position from another device. A device now merges with the latest synced positions before saving, doesn't re-save a spot just because you closed or switched away from the app, and jumps to your newer place when you come back to a book you left open (you'll see "Moved to where you left off").
@@ -24,7 +24,7 @@ What changed for people using ReadAlong, newest first. "Converter" changes reach
 - **Upgrades for books you already converted (converter).** Older books get pictures and the Original layout added automatically, with no audio regenerated. The app shows "Pictures added · tap to update", and your place and highlights carry over.
 - **Auto-update (converter).** The Mac checks the repo for a newer converter each run and installs it if it passes a basic check. To turn it off, add `"auto_update": false` to `~/ReadAlong/config.json`.
 
-## 2026-12-03
+## 0.2.0 - 2026-12-03
 
 ### Added
 - **Highlights (app).** Press and hold a sentence, tap more sentences to extend the selection, then save it. You can also highlight the sentence being read while listening. Highlights appear in a per-book list with jump-to, remove and Copy all, and sync across devices through Drive.
@@ -49,3 +49,8 @@ What changed for people using ReadAlong, newest first. "Converter" changes reach
 ### Changed
 - **Kept out of search engines.** The app asks search engines not to list it.
 - **"Open file" button removed.** All books now come through Drive.
+
+## 0.1.0 - 2026-12-02
+
+### Added
+- **First version.** The reader app (read and listen with sentence-by-sentence highlighting, offline books, synced reading position) and the Mac converter that turns EPUBs dropped in the Drive Inbox into audio books.
