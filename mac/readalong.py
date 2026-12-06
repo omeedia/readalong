@@ -449,7 +449,7 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
             z.writestr(name, data)
         if cover:
             z.writestr("cover.jpg", cover)
-        used = {p["img"] for c in book["chapters"] for p in c["paras"] if isinstance(p, dict)}
+        used = {p["img"] for c in book["chapters"] for p in c["paras"] if isinstance(p, dict) and p.get("img") in images}
         for name in sorted(used):
             z.writestr(name, images[name])
         z.write(m4a, "audio.m4a")

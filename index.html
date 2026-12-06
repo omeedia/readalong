@@ -56,7 +56,7 @@ svg{width:22px;height:22px;fill:currentColor;display:block}
 #status b{display:block;font-weight:600}
 #status small{color:var(--mute);display:block}#status .next{margin-top:8px}
 .fail{display:flex;gap:8px;align-items:flex-start;margin-top:10px;padding:12px 8px 12px 16px;border-radius:14px;border:1px solid var(--warn);font-size:15px}
-.fail div{flex:1}.fail b{display:block;font-weight:600;color:var(--warn)}.fail small{color:var(--mute);display:block}
+.fail div{flex:1}.fail .retry{margin-top:10px;min-height:40px;padding:0 16px;border-radius:20px;background:var(--warn);color:var(--bg);font-weight:600;font-size:14px}.fail b{display:block;font-weight:600;color:var(--warn)}.fail small{color:var(--mute);display:block}
 h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;text-transform:none}
 /* library: Continue card, shelves that fill themselves, All books grid */
 .hbtns{display:flex;gap:8px;align-self:center}
@@ -230,7 +230,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.10.1'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.10.2'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -313,13 +313,14 @@ async function readQueue(){
   for (const x of fl.files) { if (!/\.epub$/i.test(x.name) || gone.includes(x.id) || Date.now() - Date.parse(x.modifiedTime) > 14 * 86400e3) continue;
     if (failReasons[x.id] === undefined) { failReasons[x.id] = '';
       try { const lid = logs.get(x.name); if (lid) failReasons[x.id] = whyFailed((await (await g(API + '/files/' + lid + '?alt=media')).json()).error); } catch {} }
-    failed.push({ id: x.id, name: x.name, why: failReasons[x.id] }); }
+    failed.push({ id: x.id, name: x.name, why: failReasons[x.id], log: logs.get(x.name) }); }
   return { waiting, failed, all: waiting };
 }
 function whyFailed(err){
   const last = String(err || '').trim().split('\n').pop() || '';
   if (/BadZipFile|not a zip file/i.test(last)) return "The file isn't a readable EPUB.";
   if (/DRM|encrypt/i.test(last)) return 'The book is copy-protected (DRM).';
+  if (/^(KeyError|TypeError|AttributeError|IndexError|NameError|UnboundLocalError|ZeroDivisionError)\b/.test(last)) return 'The converter hit a problem with this book. Once it\'s fixed, tap Try again.';
   const m = last.replace(/^[\w.]+(Error|Exception):\s*/, '');
   return (m.length > 140 ? m.slice(0, 137) + '…' : m) || 'Something went wrong while converting.';
 }
@@ -642,7 +643,8 @@ function showStatus(s, q){
   const cur = s && (s.state === 'converting' || s.state === 'uploading') && Date.now() / 1000 - s.updated < 6 * 3600 ? s : null;
   const waiting = (q ? q.waiting : (s?.queue || []).map(name => ({ name }))).filter(w => !cur || w.name !== cur.file);
   waitingNow = waiting.length > 0;
-  $('#fails').innerHTML = (q?.failed || []).map(x => `<div class="fail"><div><b>Couldn't convert ${esc(cleanFileTitle(x.name))}</b><small>${esc(x.why || 'Something went wrong while converting.')} It's in ReadAlong › Failed in your Drive.</small></div>
+  $('#fails').innerHTML = (q?.failed || []).map(x => `<div class="fail"><div><b>Couldn't convert ${esc(cleanFileTitle(x.name))}</b><small>${esc(x.why || 'Something went wrong while converting.')}</small>
+    <button class="retry" data-retry="${esc(x.id)}" data-log="${esc(x.log || '')}">Try again</button></div>
     <button class="ghost" data-dismiss="${esc(x.id)}" aria-label="Dismiss">✕</button></div>`).join('');
   if (cur && cur.state === 'converting') { if (!conv || conv.s.file !== cur.file) conv = { s: cur, at: Date.now(), shown: 0 }; else conv = { s: cur, at: Date.now(), shown: Math.max(conv.shown || 0, cur.progress || 0) }; conv.shown = convShown(); } else conv = null;
   const ord = n => ['', '1st', '2nd', '3rd'][n] || n + 'th';
@@ -655,7 +657,17 @@ function showStatus(s, q){
 }
 const pendingHTML = x => `<li class="tile pending" data-pending="${x.key}" data-src="${esc(x.src || '')}"${x.wid ? ` data-wid="${esc(x.wid)}"` : ''}${x.first ? ' data-first="1"' : ''} aria-label="${esc(x.title)}, ${esc(x.tag)}"><div class="cov">${x.fid && epubCovers[x.fid] ? `<img alt="" src="${epubCoverURLs[x.fid] ||= URL.createObjectURL(new Blob([epubCovers[x.fid]]))}">` : `<div class="nocov"${x.fid ? ` data-ecov="${esc(x.fid)}"` : ''}>${esc(x.title)}</div>`}</div>
   ${x.pct != null ? `<div class="bar"><i style="width:${x.pct}%"></i></div>` : ''}<b>${esc(x.title)}</b><small class="tag">${esc(x.tag)}</small></li>`;
-$('#fails').onclick = e => { const b = e.target.closest('[data-dismiss]'); if (!b) return; store.set('failSeen', [...store.get('failSeen', []), b.dataset.dismiss].slice(-200)); b.closest('.fail').remove(); };
+$('#fails').onclick = async e => {
+  const r = e.target.closest('[data-retry]');
+  if (r) { // move the EPUB back to the Inbox (front of the queue) and drop its old log; the Mac reuses audio it already made
+    r.disabled = true; r.textContent = 'Moving…';
+    try { const f = await folders();
+      await g(API + '/files/' + r.dataset.retry + qs({ addParents: f.inbox, removeParents: f.failed }), { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modifiedTime: new Date(Date.now() - 365 * 86400e3).toISOString() }) });
+      if (r.dataset.log) g(API + '/files/' + r.dataset.log, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }).catch(() => {});
+      r.closest('.fail').remove(); toast('Back in the queue. It converts next.'); loadStatus();
+    } catch (err) { r.disabled = false; r.textContent = 'Try again'; toast(err.auth ? 'Sign in again, then retry.' : "Couldn't move it. Try again."); }
+    return; }
+  const b = e.target.closest('[data-dismiss]'); if (!b) return; store.set('failSeen', [...store.get('failSeen', []), b.dataset.dismiss].slice(-200)); b.closest('.fail').remove(); };
 /* library: a Continue card and shelves that fill themselves (home), plus an All books grid with search, filters and sort */
 const isMag = b => /\b(no\.|issue|vol\.?)\s*\d/i.test(b.rawTitle || b.title || '');
 const coverURLs = {}, coverPending = new Set();

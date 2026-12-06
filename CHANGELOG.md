@@ -2,6 +2,14 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.10.2 - 2026-12-06
+
+### Fixed
+- **Books with captions but no pictures convert again (converter).** A book like *V.* that has picture captions but no images failed right at the end of converting. Fixed.
+
+### Added
+- **Try again on failed books (app).** A failed book's card has a **Try again** button that puts it back at the front of the queue. Your Mac reuses the audio it already made, so a retry is quick when the failure came at the end. Bug-type failures now say so in plain words instead of showing the raw error.
+
 ## 0.10.1 - 2026-12-05
 
 ### Fixed
