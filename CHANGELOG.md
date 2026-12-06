@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.9.0 - 2026-12-05
+
+### Added
+- **Drag to reorder Up next (app).** Press and hold a cover until it lifts, then drag it along the shelf. Dragging a book you can read sets your reading order, which syncs across devices. Dragging a waiting book sets the order your Mac converts in. Hold and let go without moving to get the menu (Read next, Convert this next, Remove download) as before.
+
 ## 0.8.1 - 2026-12-05
 
 ### Changed
