@@ -2,6 +2,13 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.6.3 - 2026-12-05
+
+### Fixed
+- **Readable names in the queue (app + converter).** The status card shows the book's real title from inside the EPUB instead of the download's file name, and waiting books are named without the "Author - … (2009, Publisher) - libgen.li" clutter.
+- **Shorter titles on the library (app).** Covers and the Continue card leave out long subtitles ("Cribsheet" instead of "Cribsheet: A Data-Driven Guide to Better, More Relaxed Parenting…"). The full title still shows inside the book.
+- **No wild time estimates at the start of a conversion (app).** The first few percent show "Estimating time left…" until the estimate settles.
+
 ## 0.6.2 - 2026-12-05
 
 ### Changed

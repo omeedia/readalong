@@ -321,10 +321,12 @@ def run_once():
         src = inbox_dir / name
         try:
             d.download(f["id"], src)
-            last = [0]
-            def prog(frac, msg, eta):
-                if time.time() - last[0] > 20:
-                    last[0] = time.time(); status(state="converting", file=name, progress=round(frac, 3), message=msg, eta=eta)
+            last, meta = [0], {}
+            def prog(frac, msg, eta, title=None):
+                if title:
+                    meta["title"] = title; last[0] = 0
+                if time.time() - last[0] > 15:
+                    last[0] = time.time(); status(state="converting", file=name, progress=round(frac, 3), message=msg, eta=eta, **meta)
             out, book, cover, work = readalong.convert(src, HOME / "work" / (Path(name).stem + ".readalong.zip"),
                                                         conf["voice"], conf["speed"], progress=prog, log=log)
             status(state="uploading", file=name, progress=1, message="Uploading to Library")

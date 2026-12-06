@@ -362,6 +362,11 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
         raise ValueError("No readable chapters found in this EPUB")
     total_chars = max(1, sum(plen(p) for c in chs for p in c["paras"]))
     log(f"{title} - {author}: {len(chs)} chapters, {total_chars:,} characters, voice {voice}")
+    if progress:  # tell the caller the book's real title (the app shows it instead of the download's file name)
+        try:
+            progress(0.0, "Starting", 0, title=title)
+        except TypeError:
+            pass
 
     key = hashlib.sha1(f"{src.resolve()}|{src.stat().st_size}|{voice}|{speed}|v3".encode()).hexdigest()[:12]
     work = CACHE / "work" / key
