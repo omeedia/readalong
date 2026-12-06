@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.10.3 - 2026-12-06
+
+### Fixed
+- **Player stays at the bottom after unfolding or rotating (app).** On the Duo, the player bar and the selection bar could get stuck halfway up the screen after the screen changed size. They now follow the actual visible screen.
+
 ## 0.10.2 - 2026-12-06
 
 ### Fixed
