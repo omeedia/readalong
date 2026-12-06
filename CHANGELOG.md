@@ -2,6 +2,12 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.6.1 - 2026-12-05
+
+### Changed
+- **New books show up right away (app).** The app now looks at the Drive Inbox itself, so an EPUB you add appears as "Waiting: *Title*" straight away instead of after your Mac's next 5-minute check. While a book converts, the card shows what's next.
+- **Failed conversions stay visible (app).** A book that couldn't be converted gets its own card with a short reason (for example a copy-protected or damaged file) until you dismiss it, instead of disappearing from the queue.
+
 ## 0.6.0 - 2026-12-05
 
 ### Changed

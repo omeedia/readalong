@@ -54,7 +54,9 @@ svg{width:22px;height:22px;fill:currentColor;display:block}
 #msg.err{color:var(--warn)}
 #status{margin-top:14px;padding:14px 16px;border-radius:14px;background:var(--btn);font-size:15px}
 #status b{display:block;font-weight:600}
-#status small{color:var(--mute)}
+#status small{color:var(--mute);display:block}#status .next{margin-top:8px}
+.fail{display:flex;gap:8px;align-items:flex-start;margin-top:10px;padding:12px 8px 12px 16px;border-radius:14px;border:1px solid var(--warn);font-size:15px}
+.fail div{flex:1}.fail b{display:block;font-weight:600;color:var(--warn)}.fail small{color:var(--mute);display:block}
 h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;text-transform:none}
 /* library: Continue card, shelves that fill themselves, All books grid */
 .hbtns{display:flex;gap:8px;align-self:center}
@@ -157,6 +159,7 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
   <button id="acct" hidden></button>
   <div id="msg" role="status"></div>
   <div id="status" hidden></div>
+  <div id="fails"></div>
   <div class="signin" id="signin" hidden><button class="open" id="signinBtn" style="width:100%">Sign in with Google to see your library</button></div>
   <div id="shelf">
     <div id="homeV"><div id="cont"></div><div id="shelves"></div><button class="allrow" id="allBtn" hidden></button></div>
@@ -209,7 +212,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.6.0'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.6.1'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -266,6 +269,34 @@ async function libraryList(){
   return r.files.map(x => { const p = x.appProperties || {}, rawTitle = p.title || x.name.replace(/\.readalong\.zip$/, ''), duration = +(p.duration || 0);
     return { driveId: x.id, title: cleanTitle(rawTitle), author: cleanAuthor(p.author), rawTitle, duration, size: +x.size, added: Date.parse(x.createdTime) || 0, thumb: x.thumbnailLink || '', id: idOf(rawTitle, duration) }; });
 }
+/* the queue as Drive has it right now: EPUBs waiting in the Inbox (oldest first, the order the Mac takes them)
+   and failed conversions with the reason from their log, so neither depends on the Mac's next 5-minute check */
+const failReasons = {};
+async function readQueue(){
+  const f = await folders();
+  if (f.failed === undefined) { // look it up only: the Mac makes this folder, and the app may not be able to see it (app-files access)
+    const r = await gj(API + '/files' + qs({ q: `name = 'Failed' and '${f.root}' in parents and mimeType = 'application/vnd.google-apps.folder' and trashed = false`, fields: 'files(id)' }));
+    f.failed = r.files[0]?.id || null; if (f.failed) store.set('folders', f); }
+  const [inb, fl] = await Promise.all([
+    gj(API + '/files' + qs({ q: `'${f.inbox}' in parents and trashed = false`, fields: 'files(id,name,modifiedTime)', orderBy: 'modifiedTime', pageSize: 100 })),
+    f.failed ? gj(API + '/files' + qs({ q: `'${f.failed}' in parents and trashed = false`, fields: 'files(id,name,modifiedTime)', orderBy: 'modifiedTime desc', pageSize: 50 })) : { files: [] }]);
+  const waiting = inb.files.filter(x => /\.epub$/i.test(x.name)).map(x => x.name);
+  const gone = store.get('failSeen', []), logs = new Map(fl.files.filter(x => /\.log\.txt$/i.test(x.name)).map(x => [x.name.replace(/\.log\.txt$/i, ''), x.id]));
+  const failed = [];
+  for (const x of fl.files) { if (!/\.epub$/i.test(x.name) || gone.includes(x.id) || Date.now() - Date.parse(x.modifiedTime) > 14 * 86400e3) continue;
+    if (failReasons[x.id] === undefined) { failReasons[x.id] = '';
+      try { const lid = logs.get(x.name); if (lid) failReasons[x.id] = whyFailed((await (await g(API + '/files/' + lid + '?alt=media')).json()).error); } catch {} }
+    failed.push({ id: x.id, name: x.name, why: failReasons[x.id] }); }
+  return { waiting, failed };
+}
+function whyFailed(err){
+  const last = String(err || '').trim().split('\n').pop() || '';
+  if (/BadZipFile|not a zip file/i.test(last)) return "The file isn't a readable EPUB.";
+  if (/DRM|encrypt/i.test(last)) return 'The book is copy-protected (DRM).';
+  const m = last.replace(/^[\w.]+(Error|Exception):\s*/, '');
+  return (m.length > 140 ? m.slice(0, 137) + '…' : m) || 'Something went wrong while converting.';
+}
+async function loadStatus(){ const [st, q] = await Promise.all([readStatus().catch(() => null), readQueue().catch(() => null)]); showStatus(st, q); }
 async function readStatus(){
   const f = await folders();
   const r = await gj(API + '/files' + qs({ q: `name = 'status.json' and '${f.root}' in parents and trashed = false`, fields: 'files(id)' }));
@@ -523,7 +554,7 @@ async function refresh(){
     try {
       if (!store.get('email')) { const a = await gj(API + '/about?fields=user(emailAddress)'); store.set('email', a.user.emailAddress); $('#acct').textContent = a.user.emailAddress; }
       [remote] = await Promise.all([libraryList(), pullPositions()]);
-      showStatus(await readStatus().catch(() => null));
+      await loadStatus();
     } catch (e) { if (e.auth) noteSignedOut(); else say(e.message, true); }
   }
   render(locals);
@@ -537,21 +568,27 @@ function paintConv(){ if (!conv || $('#status').hidden) return; const f = conv.s
   const left = s.eta > 0 ? Math.max(0, s.eta - (Date.now() - conv.at) / 1000) : 0;
   const b = $('#status b'), sm = $('#status small'), i = $('#status .bar i'); if (!b || !i) return;
   b.textContent = 'Converting ' + cleanTitle(s.file) + ' · ' + Math.round(f * 100) + '%'; i.style.width = f * 100 + '%';
-  if (sm && left) sm.textContent = 'About ' + fmt(Math.max(60, left)) + ' left' + ((s.queue || []).length ? ' · ' + s.queue.length + ' more waiting' : ''); }
+  if (sm && left) sm.textContent = 'About ' + fmt(Math.max(60, left)) + ' left'; }
 setInterval(() => { if (!document.hidden && !$('#lib').hidden) paintConv(); }, 1000);
-function showStatus(s){
-  const el = $('#status');
-  if (s && s.state === 'converting') { if (!conv || conv.s.file !== s.file) conv = { s, at: Date.now(), shown: 0 }; else conv = { s, at: Date.now(), shown: Math.max(conv.shown || 0, s.progress || 0) }; } else conv = null;
-  if (!s || s.state === 'idle' || (Date.now() / 1000 - s.updated > 6 * 3600 && s.state !== 'failed')) { el.hidden = true; return; }
-  const q = (s.queue || []).length;
-  el.hidden = false;
-  if (s.state === 'updating') el.innerHTML = `<b>Adding pictures to ${esc(cleanTitle(s.file))}</b><small>Re-download it afterwards to see them. Your place and highlights are kept.</small>`;
-  else if (s.state === 'failed') el.innerHTML = `<b>Couldn't convert ${esc(cleanTitle(s.file))}</b><small>${esc(s.message)}. It was moved to ReadAlong › Failed.</small>`;
-  else el.innerHTML = `<b>Converting ${esc(cleanTitle(s.file))} · ${Math.round((s.progress || 0) * 100)}%</b>
-    <small>${s.eta ? 'About ' + fmt(s.eta) + ' left' : esc(s.message || '')}${q ? ' · ' + q + ' more waiting' : ''}</small>
-    <div class="bar"><i style="width:${Math.round((s.progress || 0) * 100)}%"></i></div>`;
-  paintConv();
+let waitingNow = false;
+function showStatus(s, q){
+  const el = $('#status'), fails = $('#fails');
+  // waiting = the Inbox as Drive has it now (falls back to the Mac's list), minus the book being converted
+  const cur = s && (s.state === 'converting' || s.state === 'uploading') && Date.now() / 1000 - s.updated < 6 * 3600 ? s : null;
+  const waiting = (q ? q.waiting : (s?.queue || [])).filter(n => !cur || n !== cur.file);
+  waitingNow = waiting.length > 0; if (s) s.queue = waiting;
+  fails.innerHTML = (q?.failed || []).map(x => `<div class="fail"><div><b>Couldn't convert ${esc(cleanTitle(x.name))}</b><small>${esc(x.why || 'Something went wrong while converting.')} It's in ReadAlong › Failed in your Drive.</small></div>
+    <button class="ghost" data-dismiss="${esc(x.id)}" aria-label="Dismiss">✕</button></div>`).join('');
+  if (cur && cur.state === 'converting') { if (!conv || conv.s.file !== cur.file) conv = { s: cur, at: Date.now(), shown: 0 }; else conv = { s: cur, at: Date.now(), shown: Math.max(conv.shown || 0, cur.progress || 0) }; } else conv = null;
+  const next = waiting.length ? ` · Next: ${esc(cleanTitle(waiting[0]))}${waiting.length > 1 ? ` and ${waiting.length - 1} more` : ''}` : '';
+  if (cur && cur.state === 'converting') { el.hidden = false; el.innerHTML = `<b>Converting ${esc(cleanTitle(cur.file))} · ${Math.round((cur.progress || 0) * 100)}%</b>
+    <small>${cur.eta ? 'About ' + fmt(cur.eta) + ' left' : esc(cur.message || '')}</small><div class="bar"><i style="width:${Math.round((cur.progress || 0) * 100)}%"></i></div>${next ? `<small class="next">${next.slice(3)}</small>` : ''}`; paintConv(); return; }
+  if (cur) { el.hidden = false; el.innerHTML = `<b>Finishing ${esc(cleanTitle(cur.file))}</b><small>Uploading to your Library${next}</small>`; return; }
+  if (s && s.state === 'updating' && Date.now() / 1000 - s.updated < 3600) { el.hidden = false; el.innerHTML = `<b>Adding pictures to ${esc(cleanTitle(s.file))}</b><small>${waiting.length ? waiting.length + ' new book' + (waiting.length > 1 ? 's' : '') + ' waiting next' : 'Re-download it afterwards to see them. Your place and highlights are kept.'}</small>`; return; }
+  if (waiting.length) { el.hidden = false; el.innerHTML = `<b>Waiting: ${esc(cleanTitle(waiting[0]))}${waiting.length > 1 ? ` and ${waiting.length - 1} more` : ''}</b><small>Your Mac checks the Inbox every 5 minutes and starts converting then. It needs to be awake and online.</small>`; return; }
+  el.hidden = true;
 }
+$('#fails').onclick = e => { const b = e.target.closest('[data-dismiss]'); if (!b) return; store.set('failSeen', [...store.get('failSeen', []), b.dataset.dismiss].slice(-200)); b.closest('.fail').remove(); };
 /* library: a Continue card and shelves that fill themselves (home), plus an All books grid with search, filters and sort */
 const isMag = b => /\b(no\.|issue|vol\.?)\s*\d/i.test(b.rawTitle || b.title || '');
 const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
@@ -584,7 +621,7 @@ function render(locals){
   const sh = $('#shelf'); sh.querySelectorAll('img[data-blob]').forEach(im => URL.revokeObjectURL(im.src));
   window.__items = items;
   $('#homeV').hidden = libView !== 'home'; $('#allV').hidden = libView !== 'all';
-  if (!items.length) { $('#cont').innerHTML = `<p class="empty">${token() ? 'No books yet. Tap <b>+</b> to add an EPUB. It goes to your Mac for converting and shows up here when it\'s ready.' : 'Sign in to see your library.'}</p>`;
+  if (!items.length) { $('#cont').innerHTML = `<p class="empty">${token() ? 'No books yet. Tap <strong>+</strong> to add an EPUB. It goes to your Mac for converting and shows up here when it\'s ready.' : 'Sign in to see your library.'}</p>`;
     $('#shelves').innerHTML = ''; $('#allBtn').hidden = true; if (libView === 'all') $('#grid').innerHTML = ''; return; }
   if (libView === 'home') {
     const byRead = (a, b) => b.st.readAt - a.st.readAt, byAdded = (a, b) => (b.added || 0) - (a.added || 0);
@@ -900,8 +937,8 @@ addEventListener('keydown', e => { if (!B || $('#reader').hidden || e.target.tag
   if (e.key === ' ') { e.preventDefault(); toggle(); } if (e.key === 'ArrowLeft') $('#rw').click(); if (e.key === 'ArrowRight') $('#ff').click(); });
 /* check the Mac's status every 10 s while it's converting, every 30 s otherwise */
 let statusAt = 0;
-setInterval(() => { if ($('#lib').hidden || !token() || document.hidden || Date.now() - statusAt < (conv ? 10000 : 30000)) return;
-  statusAt = Date.now(); readStatus().then(showStatus).catch(() => {}); }, 2000);
+setInterval(() => { if ($('#lib').hidden || !token() || document.hidden || Date.now() - statusAt < (conv || waitingNow ? 10000 : 30000)) return;
+  statusAt = Date.now(); loadStatus().catch(() => {}); }, 2000);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 refresh();
