@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.5.0 - 2026-12-05
+
+### Added
+- **Dark Home Screen icon (app).** If your iPhone is in Dark Mode when you add ReadAlong to the Home Screen, you get a dark version of the icon that matches iOS's dark app icons. iOS keeps whichever icon it got when you added the app, so switch appearance first if you want the other one.
+
 ## 0.4.1 - 2026-12-05
 
 ### Fixed
