@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.5.1 - 2026-12-05
+
+### Fixed
+- **Live progress bars (app + converter).** A book's download bar keeps moving even if the library refreshes mid-download. The conversion card now moves smoothly with a live time-left countdown: the Mac reports progress about every 15 seconds instead of once per chapter (which could be 10 minutes or more), and the app checks every 10 seconds while a book is converting.
+
 ## 0.5.0 - 2026-12-05
 
 ### Added

@@ -368,7 +368,7 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
     work.mkdir(parents=True, exist_ok=True)
 
     kokoro = get_model()
-    t0, done_chars, new_chars = time.time(), 0, 0
+    t0, done_chars, new_chars, last_report = time.time(), 0, 0, 0.0
     for ci, ch in enumerate(chs):
         cid = sel[ci]
         f_pcm, f_js = work / f"ch{cid:04}.f32", work / f"ch{cid:04}.json"
@@ -392,6 +392,13 @@ def convert(src, out=None, voice="af_heart", speed=1.0, chapters=None, progress=
                 gap = silence(GAP_SENT); pieces.append(gap); n += len(gap)
             extra = silence(GAP_PARA - GAP_SENT); pieces.append(extra); n += len(extra)
             paras.append(row)
+            # report progress within long chapters too, at most every 15 s (each report is a small Drive write)
+            if progress and time.time() - last_report > 15:
+                last_report = time.time()
+                part = done_chars + sum(plen(q) for q in ch["paras"][:len(paras)])
+                el = time.time() - t0; nc = new_chars + part - done_chars
+                eta = el / nc * (total_chars - part) if nc else 0
+                progress(part / total_chars, f"[{ci + 1}/{len(chs)}] {ch['title'][:40]}", eta)
         tail = silence(GAP_CHAPTER); pieces.append(tail); n += len(tail)
         pcm = np.concatenate(pieces)
         pcm.tofile(f_pcm.with_suffix(".tmp")); f_pcm.with_suffix(".tmp").rename(f_pcm)

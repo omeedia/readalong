@@ -169,7 +169,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.5.0'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.5.1'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -483,8 +483,20 @@ async function refresh(){
   }
   render(locals);
 }
+/* the Mac reports conversion progress about every 15 s; between reports the bar keeps moving at the estimated pace */
+let conv = null;
+function convShown(){ if (!conv) return 0; const s = conv.s, el = (Date.now() - conv.at) / 1000;
+  const p = s.progress || 0, est = s.eta > 0 ? p + (1 - p) * Math.min(1, el / s.eta) : p;
+  return Math.max(conv.shown || 0, Math.min(est, p + 0.05, 0.99)); }
+function paintConv(){ if (!conv || $('#status').hidden) return; const f = conv.shown = convShown(), s = conv.s;
+  const left = s.eta > 0 ? Math.max(0, s.eta - (Date.now() - conv.at) / 1000) : 0;
+  const b = $('#status b'), sm = $('#status small'), i = $('#status .bar i'); if (!b || !i) return;
+  b.textContent = 'Converting ' + cleanTitle(s.file) + ' · ' + Math.round(f * 100) + '%'; i.style.width = f * 100 + '%';
+  if (sm && left) sm.textContent = 'About ' + fmt(Math.max(60, left)) + ' left' + ((s.queue || []).length ? ' · ' + s.queue.length + ' more waiting' : ''); }
+setInterval(() => { if (!document.hidden && !$('#lib').hidden) paintConv(); }, 1000);
 function showStatus(s){
   const el = $('#status');
+  if (s && s.state === 'converting') { if (!conv || conv.s.file !== s.file) conv = { s, at: Date.now(), shown: 0 }; else conv = { s, at: Date.now(), shown: Math.max(conv.shown || 0, s.progress || 0) }; } else conv = null;
   if (!s || s.state === 'idle' || (Date.now() / 1000 - s.updated > 6 * 3600 && s.state !== 'failed')) { el.hidden = true; return; }
   const q = (s.queue || []).length;
   el.hidden = false;
@@ -493,6 +505,7 @@ function showStatus(s){
   else el.innerHTML = `<b>Converting ${esc(cleanTitle(s.file))} · ${Math.round((s.progress || 0) * 100)}%</b>
     <small>${s.eta ? 'About ' + fmt(s.eta) + ' left' : esc(s.message || '')}${q ? ' · ' + q + ' more waiting' : ''}</small>
     <div class="bar"><i style="width:${Math.round((s.progress || 0) * 100)}%"></i></div>`;
+  paintConv();
 }
 function render(locals){
   const byId = new Map();
@@ -525,7 +538,7 @@ $('#shelf').onclick = async e => {
     if (item.stale) { await delLocal(item.id); item.local = false; }
     if (!item.local) {
       busy[item.id] = 0; render(await localAll());
-      await downloadBook(item, f => { busy[item.id] = f; const bar = li.querySelector('.bar i'), tag = li.querySelector('.tag');
+      await downloadBook(item, f => { busy[item.id] = f; const row = document.querySelector(`#shelf li[data-id="${CSS.escape(item.id)}"]`) || li, bar = row.querySelector('.bar i'), tag = row.querySelector('.tag');
         if (bar) bar.style.width = f * 100 + '%'; if (tag) tag.textContent = 'Downloading ' + Math.round(f * 100) + '%'; });
       delete busy[item.id];
     }
@@ -783,7 +796,10 @@ $('#aa').onclick = settingsSheet;
 document.documentElement.style.setProperty('--fs', store.get('fs', 20) + 'px');
 addEventListener('keydown', e => { if (!B || $('#reader').hidden || e.target.tagName === 'INPUT') return;
   if (e.key === ' ') { e.preventDefault(); toggle(); } if (e.key === 'ArrowLeft') $('#rw').click(); if (e.key === 'ArrowRight') $('#ff').click(); });
-setInterval(() => { if (!$('#lib').hidden && token() && !document.hidden) readStatus().then(showStatus).catch(() => {}); }, 30000);
+/* check the Mac's status every 10 s while it's converting, every 30 s otherwise */
+let statusAt = 0;
+setInterval(() => { if ($('#lib').hidden || !token() || document.hidden || Date.now() - statusAt < (conv ? 10000 : 30000)) return;
+  statusAt = Date.now(); readStatus().then(showStatus).catch(() => {}); }, 2000);
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 refresh();
