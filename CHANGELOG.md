@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.9.1 - 2026-12-05
+
+### Changed
+- **Press-and-hold menu looks like iOS (app).** The cover lifts, the page dims and blurs, and the options float next to the cover with icons, instead of a sheet sliding up from the bottom. Tap anywhere else to close it.
+
 ## 0.9.0 - 2026-12-05
 
 ### Added

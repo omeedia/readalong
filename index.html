@@ -68,6 +68,15 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
 .tile.also b{-webkit-line-clamp:1}
 .tile{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;transition:transform .15s}.tile img{-webkit-user-drag:none}
 .tile.lifted{transition:none;z-index:2;filter:drop-shadow(0 10px 18px rgba(0,0,0,.25))}
+/* press-and-hold menu, iOS style */
+.popov{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,0);-webkit-backdrop-filter:blur(0);backdrop-filter:blur(0);transition:background .18s,backdrop-filter .18s}
+.popov.open{background:rgba(0,0,0,.22);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.poplift{position:fixed!important;margin:0;transition:transform .18s;box-shadow:0 14px 34px rgba(0,0,0,.35)}.popov.open .poplift{transform:scale(1.05)}
+.popmenu{position:fixed;color:var(--ink);min-width:230px;max-width:calc(100vw - 24px);border-radius:22px;overflow:hidden;padding:6px 0;background:light-dark(rgba(246,246,243,.86),rgba(44,45,47,.86));-webkit-backdrop-filter:blur(24px) saturate(1.6);backdrop-filter:blur(24px) saturate(1.6);box-shadow:0 18px 50px rgba(0,0,0,.3);transform:scale(.85);opacity:0;transition:transform .2s cubic-bezier(.2,.9,.3,1.2),opacity .15s}
+.popov.open .popmenu{transform:none;opacity:1}
+.popmenu button{display:flex;width:100%;align-items:center;justify-content:space-between;gap:20px;background:none;border-radius:0;min-height:48px;padding:0 18px;font-size:17px;text-align:left}
+.popmenu button+button{border-top:1px solid light-dark(rgba(0,0,0,.08),rgba(255,255,255,.08))}
+.popmenu button svg{width:22px;height:22px;flex:none}.popmenu .danger{color:light-dark(#d62f22,#ff6b5e)}
 /* books still converting: faded, not tappable */
 .tile.pending{cursor:default}.tile.pending .cov{opacity:.55}.tile.pending b{color:var(--mute)}
 #cont .card{display:flex;gap:14px;align-items:center;padding:16px;border-radius:18px;background:var(--btn);margin-top:14px;cursor:pointer}
@@ -219,7 +228,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.9.0'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.9.1'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -731,16 +740,39 @@ function render(locals){
 }
 /* hold a cover (or right-click) for options: read next, remove the download, convert next */
 let holdT = 0, holdXY = null, held = false;
+const ICON = {
+  pin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h14M12 20V9M7 13l5-5 5 5"/></svg>',
+  unpin: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20h14M12 4v11M7 11l5 5 5-5"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg>' };
+/* iOS-style menu next to the cover: the cover lifts, the page dims, the options float beside it */
+function popMenu(li, title, ops, onPick){
+  closePop();
+  const r = li.querySelector('.cov')?.getBoundingClientRect() || li.getBoundingClientRect();
+  const ov = document.createElement('div'); ov.className = 'popov'; ov.setAttribute('role', 'presentation');
+  const lift = li.querySelector('.cov').cloneNode(true); lift.className += ' poplift'; Object.assign(lift.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+  const m = document.createElement('div'); m.className = 'popmenu'; m.setAttribute('role', 'menu'); m.setAttribute('aria-label', title);
+  m.innerHTML = ops.map(([k, l, ic, danger]) => `<button role="menuitem" data-op="${k}"${danger ? ' class="danger"' : ''}><span>${l}</span>${ICON[ic] || ''}</button>`).join('');
+  ov.append(lift, m); document.body.append(ov);
+  const mw = m.offsetWidth, mh = m.offsetHeight, gap = 10;
+  const top = r.top - mh - gap > 12 ? r.top - mh - gap : Math.min(innerHeight - mh - 12, r.bottom + gap);
+  m.style.left = Math.max(12, Math.min(innerWidth - mw - 12, r.left)) + 'px'; m.style.top = top + 'px';
+  m.style.transformOrigin = (top < r.top ? 'bottom' : 'top') + ' left';
+  requestAnimationFrame(() => ov.classList.add('open'));
+  const opened = Date.now(); // the click that ends the press lands on the overlay: ignore it
+  ov.onclick = e => { if (Date.now() - opened < 400) return; const b = e.target.closest('[data-op]'); closePop(); if (b) onPick(b.dataset.op); };
+  m.querySelector('button')?.focus();
+}
+function closePop(){ document.querySelector('.popov')?.remove(); }
+addEventListener('keydown', e => { if (e.key === 'Escape') closePop(); });
 function tileMenu(li){
   const ops = [];
-  if (li.dataset.wid) { if (!li.dataset.first) ops.push(['convnext', 'Convert this next']); }
+  if (li.dataset.wid) { if (!li.dataset.first) ops.push(['convnext', 'Convert next', 'pin']); }
   else { const b = (window.__items || []).find(x => x.id === li.dataset.id); if (!b) return;
-    if (!b.st.started) ops.push(b.st.pin ? ['unpin', 'Remove from the front of Up next'] : ['pin', 'Read next (move to the front of Up next)']);
-    if (b.local) ops.push(['rmdl', 'Remove download from this device']); }
+    if (!b.st.started) ops.push(b.st.pin ? ['unpin', 'Remove from front', 'unpin'] : ['pin', 'Read next', 'pin']);
+    if (b.local) ops.push(['rmdl', 'Remove download', 'trash', true]); }
   if (!ops.length) return;
   const title = li.getAttribute('aria-label')?.split(',')[0] || '';
-  sheet(`<h3>${esc(title)}</h3><div class="list">${ops.map(([k, l]) => `<button data-op="${k}"><span>${l}</span></button>`).join('')}</div>`, el => el.onclick = async e => {
-    const op = e.target.closest('[data-op]')?.dataset.op; if (!op) return; $('#sheet').hidden = true;
+  popMenu(li, title, ops, async op => {
     const id = li.dataset.id;
     if (op === 'pin' || op === 'unpin') { const p = store.get('pos:' + id, { t: 0 }); store.set('pos:' + id, { ...p, t: p.t || 0, at: Date.now(), pin: op === 'pin' ? Date.now() : 0 }); schedulePush(); render(window.__locals || []); toast(op === 'pin' ? 'Moved to the front of Up next' : 'Removed from the front'); }
     if (op === 'rmdl') { await delLocal(id).catch(() => {}); refresh(); toast('Download removed. The book stays in your library.'); }
