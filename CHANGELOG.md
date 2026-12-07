@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.11.1 - 2026-12-06
+
+### Fixed
+- **No accidental zooming (app).** Double-tapping, or rotating and folding the Duo, could leave the library zoomed in and shifted to one side. The app no longer zooms on double-tap or on its own. Use **Aa › Text size** to make the reading text bigger.
+
 ## 0.11.0 - 2026-12-06
 
 ### Added
