@@ -2,6 +2,12 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.11.3 - 2026-12-06
+
+### Fixed
+- **The app resets itself when it opens zoomed in (app).** If iOS opens the app zoomed in or leaves it zoomed after a rotation or fold, it snaps back to normal size. You can still pinch to zoom on purpose (0.11.1 blocked that, which made a stuck zoom impossible to undo).
+- **Books that failed on a converter bug retry themselves (converter).** After the converter updates, your Mac moves books that failed because of a bug, not a bad file, back to the Inbox once. They reuse their already-made audio, so these retries are quick.
+
 ## 0.11.2 - 2026-12-06
 
 ### Fixed

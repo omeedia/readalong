@@ -260,6 +260,35 @@ def thermal():
     _heat.update(at=time.time(), v=v)
     return v
 
+BUG_ERRORS = ("KeyError", "TypeError", "AttributeError", "IndexError", "NameError", "UnboundLocalError", "ZeroDivisionError")
+
+def retry_failed_after_update(d, ids):
+    """After the converter updates, move books that failed on a converter bug (not a bad file) back to the Inbox,
+    once per update. Their audio is cached, so a retry that only failed at the end takes minutes."""
+    # once per converter version: compare a fingerprint of the code with the one we last retried on
+    import hashlib
+    here = Path(__file__).parent
+    ver = hashlib.sha1(b"".join((here / n).read_bytes() for n in ("worker.py", "readalong.py") if (here / n).exists())).hexdigest()
+    mark = HOME / ".retried_version"
+    if mark.exists() and mark.read_text().strip() == ver:
+        return
+    mark.write_text(ver)
+    try:
+        files = d.ls(ids["Failed"])
+        logs = {f["name"][:-len(".log.txt")]: f for f in files if f["name"].endswith(".log.txt")}
+        for f in files:
+            lg = logs.get(f["name"])
+            if not f["name"].lower().endswith(".epub") or not lg:
+                continue
+            err = d.req("GET", f"{API}/files/{lg['id']}", params={"alt": "media"}).json().get("error", "")
+            last = err.strip().splitlines()[-1] if err.strip() else ""
+            if last.startswith(BUG_ERRORS):
+                d.move(f["id"], ids["Inbox"], ids["Failed"])
+                d.req("PATCH", f"{API}/files/{lg['id']}", json={"trashed": True})
+                log("Retrying after update:", f["name"])
+    except Exception as e:
+        log("retry of failed books skipped:", e)
+
 def self_update(conf):
     """Each run (every ~5 minutes), ask GitHub for the newest commit on main - one tiny request.
     Only when it changed are the converter files fetched and installed; they're used from the next run.
@@ -311,6 +340,7 @@ def run_once():
     d = Drive(creds())
     root = d.folder("ReadAlong")
     ids = {n: d.folder(n, root) for n in ("Inbox", "Library", "Done", "Failed")}
+    retry_failed_after_update(d, ids)
     status_id = d.find("status.json", root)
     tried = set()
     def inbox():
