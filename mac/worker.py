@@ -319,16 +319,16 @@ def run_once():
                       key=lambda f: f["modifiedTime"])
     queue = inbox()
 
-    last = {"s": None, "at": 0, "real": time.time()}
+    hb = {"s": None, "at": 0, "real": time.time()}  # not "last": run_once uses that name for the progress throttle
     def status(_beat=False, **s):
         nonlocal status_id
         if not _beat:
-            last["real"] = time.time()
-        s.update(updated=time.time(), queue=[f["name"] for f in queue], quiet=int(time.time() - last["real"]))
+            hb["real"] = time.time()
+        s.update(updated=time.time(), queue=[f["name"] for f in queue], quiet=int(time.time() - hb["real"]))
         heat = thermal()
         if heat:
             s["heat"] = heat
-        last["s"], last["at"] = dict(s), time.time()
+        hb["s"], hb["at"] = dict(s), time.time()
         try:
             status_id = d.put_json("status.json", root, s, status_id)
         except Exception as e:
@@ -338,8 +338,8 @@ def run_once():
     beat_stop = threading.Event()
     def beat():
         while not beat_stop.wait(60):
-            s = last["s"]
-            if s and s.get("state") in ("converting", "uploading", "updating") and time.time() - last["at"] > 50:
+            s = hb["s"]
+            if s and s.get("state") in ("converting", "uploading", "updating") and time.time() - hb["at"] > 50:
                 s = {k: v for k, v in s.items() if k not in ("updated", "queue", "heat", "quiet")}
                 status(_beat=True, **s)
     threading.Thread(target=beat, daemon=True).start()
