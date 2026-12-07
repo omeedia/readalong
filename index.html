@@ -32,7 +32,7 @@ try { if (matchMedia('(prefers-color-scheme: dark)').matches) document.getElemen
  --mark:light-dark(#eef59a,#3d4120);--markink:light-dark(#1d1d1b,#f1efe6);--acc:light-dark(#2f5d50,#9cc7b6);
  --btn:light-dark(#efeee8,#222326);--hl:light-dark(#d6e9ff,#233b52);--warn:light-dark(#9a3b1e,#f0a58a);--fs:20px}
 *{box-sizing:border-box;min-width:0}
-html{-webkit-text-size-adjust:100%;touch-action:manipulation} /* no double-tap zoom */
+html{-webkit-text-size-adjust:100%;touch-action:manipulation;overflow-x:hidden} /* no double-tap zoom; the page never scrolls sideways (only shelves do) */
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
 button{font:inherit;color:inherit;background:var(--btn);border:0;border-radius:12px;min-height:44px;min-width:44px;padding:0 14px;cursor:pointer}
 button:focus-visible,input:focus-visible,label:focus-within{outline:2px solid var(--acc);outline-offset:2px}
@@ -41,7 +41,7 @@ button:disabled{opacity:.5}
 svg{width:22px;height:22px;fill:currentColor;display:block}
 [hidden]{display:none!important}
 
-#lib{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 24px) 20px calc(env(safe-area-inset-bottom) + 40px)}
+#lib{max-width:640px;margin:0 auto;overflow-x:clip;padding:calc(env(safe-area-inset-top) + 24px) 20px calc(env(safe-area-inset-bottom) + 40px)}
 .head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 #lib h1{font:600 34px/1.05 Literata,Georgia,serif;margin:0;letter-spacing:-.01em}
 #acct{font-size:13px;color:var(--mute);background:none;padding:0;min-height:32px}
@@ -231,7 +231,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.11.3'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.11.4'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -991,7 +991,9 @@ function unzoom(){ const vv = window.visualViewport; if (!vv || vv.scale < 1.02 
   const vp = $('#vp'), base = 'width=device-width,initial-scale=1,viewport-fit=cover';
   vp.content = base + ',maximum-scale=1'; clearTimeout(unzoomT); unzoomT = setTimeout(() => { vp.content = base; }, 400); }
 let lastPinch = 0; addEventListener('touchstart', e => { if (e.touches.length > 1) lastPinch = Date.now(); }, { passive: true });
-for (const ev of ['load', 'pageshow', 'orientationchange']) addEventListener(ev, () => { unzoom(); setTimeout(unzoom, 600); });
+const unshift = () => { if (scrollX) scrollTo(0, scrollY); };
+addEventListener('scroll', () => { if (scrollX) requestAnimationFrame(unshift); }, { passive: true });
+for (const ev of ['load', 'pageshow', 'orientationchange']) addEventListener(ev, () => { unzoom(); unshift(); setTimeout(() => { unzoom(); unshift(); }, 600); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(unzoom, 300); });
 const setVVH = () => { const h = window.visualViewport ? visualViewport.height + visualViewport.offsetTop : innerHeight; document.documentElement.style.setProperty('--vvh', Math.round(h) + 'px'); };
 setVVH(); for (const ev of ['resize', 'orientationchange', 'pageshow']) addEventListener(ev, () => { setVVH(); setTimeout(setVVH, 300); setTimeout(setVVH, 1000); });

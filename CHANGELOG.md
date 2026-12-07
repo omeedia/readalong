@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.11.4 - 2026-12-06
+
+### Fixed
+- **The library can't slide sideways any more (app).** On some iPhones the whole library could be dragged sideways, cutting off its left edge. The page now only scrolls up and down (the shelves still scroll sideways), and if it ever opens shifted, it snaps back.
+
 ## 0.11.3 - 2026-12-06
 
 ### Fixed
