@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.12.0 - 2026-12-08
+
+### Added
+- **Silent reading with auto-scroll (app).** **Aa › Reading › Silent (auto-scroll)** plays the book with the sound off: the current sentence stays highlighted and the page moves along by itself. It has its own speed (starting at 1.5×, up to 3×) on the usual speed button, so switching back to Listen keeps your listening speed. The screen stays awake while it's going, and the player shows "Silent" so you know why there's no sound.
+
 ## 0.11.4 - 2026-12-06
 
 ### Fixed
