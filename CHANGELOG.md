@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.12.1 - 2026-12-08
+
+### Changed
+- **Silent reading scrolls smoothly, without the moving highlight (app).** In Silent (auto-scroll), the page now glides steadily instead of jumping sentence by sentence, and the current sentence isn't highlighted. Your own highlights still show.
+
 ## 0.12.0 - 2026-12-08
 
 ### Added

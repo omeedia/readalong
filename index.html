@@ -133,11 +133,12 @@ h2.sec{font:600 13px/1 Inter,sans-serif;color:var(--mute);margin:30px 0 10px;tex
 .lightbox{position:fixed;inset:0 0 auto 0;height:var(--vvh,100dvh);z-index:20;background:rgba(0,0,0,.92);display:grid;place-items:center;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 .lightbox img{max-width:100vw;max-height:100vh;object-fit:contain}
 #text span{border-radius:4px;transition:background-color .25s,color .25s;cursor:pointer}
-#text span.on{background:var(--mark);color:var(--markink);box-shadow:0 0 0 2px var(--mark);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+#text span.on{background:var(--onbg,var(--mark));color:var(--onink,var(--markink));box-shadow:0 0 0 2px var(--onbg,var(--mark));-webkit-box-decoration-break:clone;box-decoration-break:clone}
 #text span.from{text-decoration:underline 2px var(--acc);text-underline-offset:4px}
 #text{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 #text span.hl{background:var(--hl);box-shadow:0 0 0 2px var(--hl);-webkit-box-decoration-break:clone;box-decoration-break:clone}
-#text span.hl.on{background:var(--mark)}
+#text span.hl.on{background:var(--onhl,var(--mark))}
+body.silent{--onbg:transparent;--onink:inherit;--onhl:var(--hl);--onhl2:#d6e9ff} /* silent reading: no moving highlight, your own highlights stay */
 #text span.sel{background:var(--acc);color:var(--bg);box-shadow:0 0 0 2px var(--acc)}
 #selbar{position:fixed;left:50%;transform:translate(-50%,-100%);top:calc(var(--vvh,100dvh) - env(safe-area-inset-bottom) - 150px);z-index:7;display:flex;gap:8px;padding:8px;border-radius:18px;background:var(--ink);box-shadow:0 6px 24px rgba(0,0,0,.3);white-space:nowrap}
 #selbar button{background:none;color:var(--bg);font-weight:600;font-size:15px}
@@ -231,7 +232,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.12.0'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.12.1'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -557,7 +558,7 @@ const SILENT_RATES = [1.5, 1.75, 2, 2.5, 3, 1, 1.25];
 let silent = store.get('silent', false), wakeLock = null;
 function applySilent(){
   au.muted = silent; const r = silent ? store.get('rateSilent', 1.5) : store.get('rate', 1);
-  au.playbackRate = r; $('#rate').textContent = r + '×'; $('#dock').classList.toggle('silent', silent); keepAwake(); }
+  au.playbackRate = r; $('#rate').textContent = r + '×'; $('#dock').classList.toggle('silent', silent); document.body.classList.toggle('silent', silent); keepAwake(); }
 async function keepAwake(){
   const want = silent && !au.paused && !document.hidden;
   try { if (want && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
@@ -915,8 +916,8 @@ const ORIG_BASE = `:host{display:block}
 .paper img,.paper svg,.paper video{max-width:100%;height:auto}
 .paper table{max-width:100%}
 .rs{border-radius:3px;cursor:pointer;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
-.rs.on{background:#eef59a;box-shadow:0 0 0 2px #eef59a;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-.rs.hl{background:#d6e9ff}.rs.hl.on{background:#eef59a}
+.rs.on{background:var(--onbg,#eef59a);box-shadow:0 0 0 2px var(--onbg,#eef59a);-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.rs.hl{background:#d6e9ff}.rs.hl.on{background:var(--onhl2,#eef59a)}
 .rs.sel{background:#2f5d50;color:#fff}
 .rs.from{text-decoration:underline 2px #2f5d50;text-underline-offset:4px}
 @media (prefers-color-scheme:dark){.paper{filter:invert(.9) hue-rotate(180deg)}.paper img,.paper svg,.paper video{filter:invert(1) hue-rotate(180deg)}}`;
@@ -964,7 +965,7 @@ function setView(v, quiet){
 function mark(i, quiet){
   if (i === cur) return;
   if (cur >= 0) setCls(cur, 'on', false); cur = i; setCls(cur, 'on', true);
-  if (!quiet && follow && !document.hidden) scrollToIdx(i, Date.now() >= lockUntil);
+  if (!quiet && follow && !document.hidden && !silent) scrollToIdx(i, Date.now() >= lockUntil);
   const c = chOf[i] ?? 0; if ($('#chbtn').dataset.c != c) { $('#chbtn').dataset.c = c; $('#chbtn').textContent = B.chapters[c].title; updateMeta(); }
 }
 function scrollToIdx(i, smooth){
@@ -1133,7 +1134,16 @@ function tick(force){
   if (!au.paused && Date.now() - lastSave > 5000) savePos(t);
   if ('mediaSession' in navigator && navigator.mediaSession.setPositionState && au.duration) try { navigator.mediaSession.setPositionState({ duration: au.duration, position: Math.min(t, au.duration), playbackRate: r }); } catch {}
 }
-let raf = 0; function loop(){ cancelAnimationFrame(raf); const f = () => { tick(); if (!au.paused && !document.hidden) raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f); }
+/* silent reading: move the page steadily, in step with how far through the current sentence we are */
+function glide(){
+  if (!silent || !follow || au.paused || cur < 0 || Date.now() < lockUntil || !spans[cur]) return;
+  const t = au.currentTime, a = starts[cur], b = starts[cur + 1] ?? a + 4, f = Math.max(0, Math.min(1, (t - a) / Math.max(0.2, b - a)));
+  const y0 = spans[cur].getBoundingClientRect().top, y1 = spans[cur + 1] ? spans[cur + 1].getBoundingClientRect().top : y0;
+  const topBar = $('#top').offsetHeight, dockTop = innerHeight - $('#dock').offsetHeight;
+  const d = y0 + f * (y1 - y0) - topBar - (dockTop - topBar) * 0.28;
+  if (Math.abs(d) > 300) scrollTo(0, scrollY + d); else if (Math.abs(d) >= 0.5) scrollTo(0, scrollY + d * 0.15); // ease toward the line; jump if far (after a seek)
+}
+let raf = 0; function loop(){ cancelAnimationFrame(raf); const f = () => { tick(); glide(); if (!au.paused && !document.hidden) raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f); }
 au.ontimeupdate = () => { if (document.hidden) tick(); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) { if (B) { savePos(au.currentTime); pushPositions(); } } else if (B && !$('#reader').hidden) { tick(true); if (!au.paused) loop(); else pullPositions().then(() => { if (au.paused) adoptRemotePos(); }); } else if (!$('#lib').hidden) refresh(); });
 addEventListener('pagehide', () => { if (B) { savePos(au.currentTime); pushPositions(); } });
