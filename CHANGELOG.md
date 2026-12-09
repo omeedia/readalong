@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.13.1 - 2026-12-08
+
+### Changed
+- **Tap a sentence to mark your place in Scroll mode (app),** like when reading on your own. Tapping while the page is moving stops it and marks the sentence you tapped in yellow. Tapping while it's stopped moves the yellow marker there. Play resumes from your place. The moving page still has no highlight; the yellow only shows once it stops.
+
 ## 0.13.0 - 2026-12-08
 
 ### Changed

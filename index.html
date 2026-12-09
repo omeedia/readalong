@@ -236,7 +236,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.13.0'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.13.1'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -1129,14 +1129,15 @@ function scrollInfo(k){ const w = words(), left = (w[w.length - 1] - w[k]) / wpm
   $('#tA').textContent = Math.round(100 * (w[k] - w[firstOfCh(c)]) / Math.max(1, w[firstOfCh(c + 1)] - w[firstOfCh(c)])) + '%';
   $('#tB').textContent = '-' + fmt((w[firstOfCh(c + 1)] - w[k]) / wpm * 60); $('#tC').textContent = fmt(left) + ' left at ' + wpm + ' wpm'; }
 function firstOfCh(c){ if (c >= B.chapters.length) return S.length; let lo = 0, hi = S.length; while (lo < hi) { const m = (lo + hi) >> 1; if ((chOf[m] ?? 0) < c) lo = m + 1; else hi = m; } return lo; }
-function startScroll(){ if (scrolling) return; au.pause(); follow = false; $('#back').hidden = true; scrolling = true; sLast = 0; sAcc = 0; setPlayIcon(); keepAwake(); sRaf = requestAnimationFrame(scrollFrame); }
-function stopScroll(){ if (!scrolling) return; scrolling = false; cancelAnimationFrame(sRaf); setPlayIcon(); keepAwake(); const k = lineIdx(); mark(k, true); au.currentTime = starts[k] + 0.01; savePos(starts[k]); pushPositions(); }
+function startScroll(){ if (scrolling) return; au.pause(); follow = false; $('#back').hidden = true; scrolling = true; document.body.classList.add('silent'); sLast = 0; sAcc = 0; setPlayIcon(); keepAwake(); sRaf = requestAnimationFrame(scrollFrame); }
+// stopping leaves your place marked in yellow: the sentence you tapped, or the one on the reading line
+function stopScroll(at){ if (!scrolling) return; scrolling = false; cancelAnimationFrame(sRaf); document.body.classList.remove('silent'); setPlayIcon(); keepAwake(); placeAt(at != null ? at : lineIdx()); }
 function setPlayIcon(){ const on = mode === 'scroll' ? scrolling : !au.paused; $('#pi').innerHTML = on ? PAUSE : PLAY; $('#play').setAttribute('aria-label', on ? 'Pause' : 'Play'); }
 function setMode(m){
   if (m === mode) return;
   if (m === 'scroll') { const playing = !au.paused; au.pause(); if (cur >= 0) scrollToIdx(cur, false); mode = 'scroll'; if (playing) startScroll(); }
   else { const was = scrolling; stopScroll(); mode = 'listen'; follow = true; if (was) toggle(); }
-  document.body.classList.toggle('silent', mode === 'scroll'); store.set('mode', mode);
+  store.set('mode', mode);
   for (const b of document.querySelectorAll('.modes button')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
   $('#rate').textContent = mode === 'scroll' ? wpm + ' wpm' : au.playbackRate + '×';
   $('#rate').setAttribute('aria-label', mode === 'scroll' ? 'Scroll speed' : 'Playback speed');
@@ -1145,9 +1146,12 @@ function setMode(m){
   setPlayIcon(); if (mode === 'scroll') scrollInfo(lineIdx()); else tick(true);
 }
 document.querySelector('.modes').onclick = e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); };
-// a tap on the page starts or stops the scroll; a finger on the page holds it while you drag, and it carries on from there
+// in Scroll, tapping a sentence marks it as your place (yellow), as when reading on your own; if the page is moving it stops there.
+// Play resumes. A finger on the page holds the scroll while you drag, and it carries on from there.
 $('#reader').addEventListener('click', e => { if (mode !== 'scroll' || sel || !e.target.closest('#text, #orig') || e.target.closest('a,button,img')) return;
-  e.stopPropagation(); e.preventDefault(); scrolling ? stopScroll() : startScroll(); }, true);
+  e.stopPropagation(); e.preventDefault();
+  const sp = e.composedPath()[0]?.closest?.('[data-i]'); if (scrolling) stopScroll(sp ? +sp.dataset.i : null); else if (sp) placeAt(+sp.dataset.i); }, true);
+function placeAt(k){ if (!(k >= 0)) return; au.currentTime = starts[k] + 0.01; mark(k, true); scrollInfo(k); savePos(starts[k]); pushPositions(); }
 for (const ev of ['touchstart', 'pointerdown']) $('#reader').addEventListener(ev, e => { if (scrolling && e.target.closest('#text, #orig')) sHeld = true; }, { passive: true });
 for (const ev of ['touchend', 'touchcancel', 'pointerup']) addEventListener(ev, () => { if (sHeld) { sHeld = false; sLast = 0; } }, { passive: true });
 async function toggle(){
