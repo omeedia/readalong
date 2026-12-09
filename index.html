@@ -152,6 +152,9 @@ body.silent{--onbg:transparent;--onink:inherit;--onhl:var(--hl);--onhl2:#d6e9ff}
 body.reflowing #text,body.reflowing #orig{opacity:0;transition:none}#text,#orig{transition:opacity .18s}
 #dock{position:fixed;left:0;right:0;bottom:auto;top:var(--vvh,100dvh);transform:translateY(-100%);z-index:5;background:var(--dock);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:10px 14px calc(env(safe-area-inset-bottom) + 10px)}
 .dk{max-width:560px;margin:0 auto}
+.modes{display:flex;justify-content:center;gap:2px;margin:0 auto 8px;padding:2px;border-radius:16px;background:var(--btn);width:max-content}
+.modes button{min-height:30px;padding:0 16px;border-radius:14px;background:none;font-size:13px;font-weight:600;color:var(--mute)}
+.modes button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .times{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mute);font-variant-numeric:tabular-nums}
 #seek{width:100%;margin:6px 0 4px;accent-color:var(--acc);height:28px}
 .row{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;justify-items:center}
@@ -206,6 +209,7 @@ body.reflowing #text,body.reflowing #orig{opacity:0;transition:none}#text,#orig{
   <button id="back" hidden>Back to audio</button>
   <div id="selbar" hidden><small id="selinfo">Tap more sentences to extend</small><button id="selsave">Highlight</button><button id="selshare">Share</button><button id="selcancel">Cancel</button></div>
   <footer id="dock"><div class="dk">
+    <div class="modes" role="group" aria-label="Reading mode"><button data-mode="listen" aria-pressed="true">Listen</button><button data-mode="scroll" aria-pressed="false">Scroll</button></div>
     <div class="times"><span id="tA">0:00</span><span id="tC"></span><span id="tB">0:00</span></div>
     <input type="range" id="seek" min="0" max="1000" value="0" aria-label="Position in chapter">
     <div class="row">
@@ -232,7 +236,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.12.1'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.13.0'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -555,12 +559,12 @@ const RATES = [1, 1.1, 1.25, 1.5, 1.75, 2, 0.8, 0.9];
 /* Silent (auto-scroll): the book plays with the sound off, so the page moves through the text at the chosen pace with the
    sentence highlighted. It has its own speed (silent reading is faster than speech) and keeps the screen awake. */
 const SILENT_RATES = [1.5, 1.75, 2, 2.5, 3, 1, 1.25];
-let silent = store.get('silent', false), wakeLock = null;
+let silent = false, wakeLock = null; // the old Aa "Silent" mode; replaced by Scroll on the player
 function applySilent(){
   au.muted = silent; const r = silent ? store.get('rateSilent', 1.5) : store.get('rate', 1);
   au.playbackRate = r; $('#rate').textContent = r + '×'; $('#dock').classList.toggle('silent', silent); document.body.classList.toggle('silent', silent); keepAwake(); }
 async function keepAwake(){
-  const want = silent && !au.paused && !document.hidden;
+  const want = ((silent && !au.paused) || scrolling) && !document.hidden;
   try { if (want && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
     else if (!want && wakeLock) { await wakeLock.release(); wakeLock = null; } } catch { wakeLock = null; } }
 document.addEventListener('visibilitychange', keepAwake);
@@ -596,7 +600,8 @@ async function openBook(blob, opts = {}){
   if (coverURL) URL.revokeObjectURL(coverURL);
   coverURL = z['cover.jpg'] ? URL.createObjectURL(z['cover.jpg']) : '';
   au.src = URL.createObjectURL(z['audio.m4a']);
-  applySilent();
+  applySilent(); wordsCum = null; ppw = { i: -1, v: 6, at: 0 }; if (scrolling) stopScroll();
+  setTimeout(() => { const m = store.get('mode', 'listen'); if (m !== mode) setMode(m); else if (mode === 'scroll') { $('#rate').textContent = wpm + ' wpm'; scrollInfo(lineIdx()); } }, 50); // reopen in the mode you last used
   $('#lib').hidden = true; $('#reader').hidden = false; say('');
   const pulled = Promise.all([pullPositions(), pullHighlights()]), openedAt = Date.now();
   let late = false; await Promise.race([pulled, new Promise(r => setTimeout(() => { late = true; r(); }, 2500))]);
@@ -1093,8 +1098,61 @@ async function sharePassage(texts){
   try { await navigator.clipboard.writeText(text); toast('Copied to share'); } catch { toast("Couldn't share"); }
 }
 const PLAY = '<path d="M8 5v14l11-7z"/>', PAUSE = '<path d="M6 5h4v14H6zm8 0h4v14h-4z"/>';
+/* ======================= Scroll (teleprompter) =======================
+   The page moves up at a steady words-per-minute pace, with no sound and no moving highlight. The audio stays paused but
+   follows the line you're reading, so your place saves and switching back to Listen carries on from where your eyes are. */
+let mode = 'listen', scrolling = false, sRaf = 0, sLast = 0, sAcc = 0, sSync = 0, sHeld = false, ppw = { i: -1, v: 6, at: 0 };
+const WPMS = [250, 300, 350, 400, 450, 500, 150, 200];
+let wpm = store.get('wpm', 250), wordsCum = null;
+function words(){ if (!wordsCum || wordsCum.length !== S.length + 1) { wordsCum = [0]; for (const x of S) wordsCum.push(wordsCum[wordsCum.length - 1] + ((x.t || '').match(/\S+/g) || []).length); } return wordsCum; }
+const readLineY = () => { const topBar = $('#top').offsetHeight, dockTop = innerHeight - $('#dock').offsetHeight; return topBar + (dockTop - topBar) * 0.28; };
+function lineIdx(){ const y = readLineY(); let lo = 0, hi = spans.length - 1, r = 0;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (spans[m].getBoundingClientRect().top <= y) { r = m; lo = m + 1; } else hi = m - 1; } return r; }
+function pxPerWord(i){ // measured from the text around the reading line: height covered by the next ~30 sentences / their words
+  if (Math.abs(i - ppw.i) < 10 && Date.now() - ppw.at < 3000) return ppw.v;
+  const j = Math.min(spans.length - 1, i + 30), w = words(), n = w[j] - w[i];
+  const h = spans[j].getBoundingClientRect().top - spans[i].getBoundingClientRect().top;
+  if (n > 20 && h > 0) ppw = { i, v: Math.max(1, Math.min(40, h / n)), at: Date.now() }; return ppw.v; }
+function scrollFrame(ts){
+  if (!scrolling) return;
+  const dt = Math.min(0.1, (ts - (sLast || ts)) / 1000); sLast = ts;
+  if (!sHeld && !document.hidden) {
+    const i = lineIdx(); sAcc += pxPerWord(i) * wpm / 60 * dt;
+    const n = Math.floor(sAcc); if (n) { scrollBy(0, n); sAcc -= n; }
+    if (ts - sSync > 400) { sSync = ts; const k = lineIdx(); if (k !== cur || Math.abs(au.currentTime - starts[k]) > 1) { au.currentTime = starts[k] + 0.01; } mark(k, true); scrollInfo(k); if (Date.now() - lastSave > 5000) savePos(starts[k]); }
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) { stopScroll(); return; }
+  }
+  sRaf = requestAnimationFrame(scrollFrame);
+}
+function scrollInfo(k){ const w = words(), left = (w[w.length - 1] - w[k]) / wpm * 60, c = chOf[k] ?? 0, a = chStart(c), b = chEnd(c), t = starts[k];
+  if (!dragging) { $('#seek').value = Math.round(1000 * (t - a) / Math.max(1, b - a)); }
+  $('#tA').textContent = Math.round(100 * (w[k] - w[firstOfCh(c)]) / Math.max(1, w[firstOfCh(c + 1)] - w[firstOfCh(c)])) + '%';
+  $('#tB').textContent = '-' + fmt((w[firstOfCh(c + 1)] - w[k]) / wpm * 60); $('#tC').textContent = fmt(left) + ' left at ' + wpm + ' wpm'; }
+function firstOfCh(c){ if (c >= B.chapters.length) return S.length; let lo = 0, hi = S.length; while (lo < hi) { const m = (lo + hi) >> 1; if ((chOf[m] ?? 0) < c) lo = m + 1; else hi = m; } return lo; }
+function startScroll(){ if (scrolling) return; au.pause(); follow = false; $('#back').hidden = true; scrolling = true; sLast = 0; sAcc = 0; setPlayIcon(); keepAwake(); sRaf = requestAnimationFrame(scrollFrame); }
+function stopScroll(){ if (!scrolling) return; scrolling = false; cancelAnimationFrame(sRaf); setPlayIcon(); keepAwake(); const k = lineIdx(); mark(k, true); au.currentTime = starts[k] + 0.01; savePos(starts[k]); pushPositions(); }
+function setPlayIcon(){ const on = mode === 'scroll' ? scrolling : !au.paused; $('#pi').innerHTML = on ? PAUSE : PLAY; $('#play').setAttribute('aria-label', on ? 'Pause' : 'Play'); }
+function setMode(m){
+  if (m === mode) return;
+  if (m === 'scroll') { const playing = !au.paused; au.pause(); if (cur >= 0) scrollToIdx(cur, false); mode = 'scroll'; if (playing) startScroll(); }
+  else { const was = scrolling; stopScroll(); mode = 'listen'; follow = true; if (was) toggle(); }
+  document.body.classList.toggle('silent', mode === 'scroll'); store.set('mode', mode);
+  for (const b of document.querySelectorAll('.modes button')) b.setAttribute('aria-pressed', b.dataset.mode === mode);
+  $('#rate').textContent = mode === 'scroll' ? wpm + ' wpm' : au.playbackRate + '×';
+  $('#rate').setAttribute('aria-label', mode === 'scroll' ? 'Scroll speed' : 'Playback speed');
+  $('#rw').setAttribute('aria-label', mode === 'scroll' ? 'Back a few lines' : 'Back 15 seconds');
+  $('#ff').setAttribute('aria-label', mode === 'scroll' ? 'Forward a few lines' : 'Next sentence');
+  setPlayIcon(); if (mode === 'scroll') scrollInfo(lineIdx()); else tick(true);
+}
+document.querySelector('.modes').onclick = e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); };
+// a tap on the page starts or stops the scroll; a finger on the page holds it while you drag, and it carries on from there
+$('#reader').addEventListener('click', e => { if (mode !== 'scroll' || sel || !e.target.closest('#text, #orig') || e.target.closest('a,button,img')) return;
+  e.stopPropagation(); e.preventDefault(); scrolling ? stopScroll() : startScroll(); }, true);
+for (const ev of ['touchstart', 'pointerdown']) $('#reader').addEventListener(ev, e => { if (scrolling && e.target.closest('#text, #orig')) sHeld = true; }, { passive: true });
+for (const ev of ['touchend', 'touchcancel', 'pointerup']) addEventListener(ev, () => { if (sHeld) { sHeld = false; sLast = 0; } }, { passive: true });
 async function toggle(){
   if (!B) return;
+  if (mode === 'scroll') { scrolling ? stopScroll() : startScroll(); return; }
   if (au.paused) {
     if (readFrom >= 0) { au.currentTime = starts[readFrom] + 0.01; mark(readFrom, true); clearFrom(); }
     follow = true; $('#back').hidden = true;
@@ -1102,10 +1160,11 @@ async function toggle(){
   } else au.pause();
 }
 $('#play').onclick = toggle;
-$('#rw').onclick = () => { au.currentTime = Math.max(0, au.currentTime - 15); follow = true; $('#back').hidden = true; tick(true); };
-$('#ff').onclick = () => { const i = Math.min(S.length - 1, idxAt(au.currentTime) + 1); au.currentTime = starts[i] + 0.01; follow = true; tick(true); };
-$('#rate').onclick = () => { const L = silent ? SILENT_RATES : RATES, r = L[(L.indexOf(au.playbackRate) + 1) % L.length]; au.playbackRate = r; store.set(silent ? 'rateSilent' : 'rate', r); $('#rate').textContent = r + '×'; };
-au.onplay = au.onpause = () => { $('#pi').innerHTML = au.paused ? PLAY : PAUSE; $('#play').setAttribute('aria-label', au.paused ? 'Play' : 'Pause');
+$('#rw').onclick = () => { if (mode === 'scroll') { scrollBy({ top: -innerHeight * 0.25, behavior: 'smooth' }); return; } au.currentTime = Math.max(0, au.currentTime - 15); follow = true; $('#back').hidden = true; tick(true); };
+$('#ff').onclick = () => { if (mode === 'scroll') { scrollBy({ top: innerHeight * 0.25, behavior: 'smooth' }); return; } const i = Math.min(S.length - 1, idxAt(au.currentTime) + 1); au.currentTime = starts[i] + 0.01; follow = true; tick(true); };
+$('#rate').onclick = () => { if (mode === 'scroll') { wpm = WPMS[(WPMS.indexOf(wpm) + 1) % WPMS.length]; store.set('wpm', wpm); $('#rate').textContent = wpm + ' wpm'; scrollInfo(lineIdx()); return; }
+  const L = silent ? SILENT_RATES : RATES, r = L[(L.indexOf(au.playbackRate) + 1) % L.length]; au.playbackRate = r; store.set(silent ? 'rateSilent' : 'rate', r); $('#rate').textContent = r + '×'; };
+au.onplay = au.onpause = () => { if (mode === 'scroll' && !au.paused) setMode('listen'); setPlayIcon();
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = au.paused ? 'paused' : 'playing';
   savePos(au.currentTime); if (au.paused) pushPositions(); else loop(); keepAwake(); };
 au.onended = () => { savePos(au.currentTime); pushPositions(); };
@@ -1120,13 +1179,15 @@ function savePos(t){ if (!B || switching || t == null || isNaN(t)) return;
 
 let dragging = false;
 $('#seek').addEventListener('input', () => { dragging = true; const c = chOf[cur] ?? 0, t = chStart(c) + ($('#seek').value / 1000) * (chEnd(c) - chStart(c)); $('#tA').textContent = fmt(t - chStart(c)); });
-$('#seek').addEventListener('change', () => { const c = chOf[cur] ?? 0; au.currentTime = chStart(c) + ($('#seek').value / 1000) * (chEnd(c) - chStart(c)); dragging = false; follow = true; clearFrom(); tick(true); });
+$('#seek').addEventListener('change', () => { const c = chOf[cur] ?? 0; au.currentTime = chStart(c) + ($('#seek').value / 1000) * (chEnd(c) - chStart(c)); dragging = false;
+  if (mode === 'scroll') { const k = idxAt(au.currentTime); mark(k, true); scrollToIdx(k, false); scrollInfo(k); return; } follow = true; clearFrom(); tick(true); });
 
 function tick(force){
   if (!B) return; const t = au.currentTime, i = idxAt(t);
   if (force || !au.paused) mark(i, !!force && !follow);
   if (force) scrollToIdx(i, true);
   const c = chOf[i] ?? 0, a = chStart(c), b = chEnd(c), r = au.playbackRate || 1;
+  if (mode === 'scroll') return;
   if (!dragging && !document.hidden) { $('#seek').value = Math.round(1000 * (t - a) / Math.max(1, b - a)); $('#tA').textContent = fmt(t - a); $('#tB').textContent = '-' + fmt((b - t) / r);
     $('#tC').textContent = sleepAt ? 'Sleep ' + fmt((sleepAt - Date.now()) / 1000) : sleepEOC ? 'Sleep at chapter end' : (silent ? 'Silent · ' : '') + fmt((B.duration - t) / r) + ' left in book'; }
   if (sleepAt && Date.now() >= sleepAt) { au.pause(); sleepAt = 0; }
@@ -1178,13 +1239,11 @@ const SIZES = [17, 19, 20, 22, 25];
 function settingsSheet(){
   const fs = store.get('fs', 20);
   sheet(`${B?.layout?.original ? `<h3>Layout</h3><div class="opts"><button data-view="clean" class="${view === 'clean' ? 'cur' : ''}">Clean</button><button data-view="original" class="${view === 'original' ? 'cur' : ''}">Original</button></div>` : ''}<h3>Text size</h3><div class="opts">${SIZES.map(s => `<button data-fs="${s}" class="${s === fs ? 'cur' : ''}" style="font-family:Literata,serif;font-size:${s - 3}px">Aa</button>`).join('')}</div>
-    <h3>Reading</h3><div class="opts"><button data-silent="0" class="${silent ? '' : 'cur'}">Listen</button><button data-silent="1" class="${silent ? 'cur' : ''}">Silent (auto-scroll)</button></div>
     <h3>Sleep timer</h3><div class="opts">${[['Off', 0], ['15 min', 15], ['30 min', 30], ['45 min', 45], ['End of chapter', -1]].map(([l, m]) =>
       `<button data-sl="${m}" class="${(m === 0 && !sleepAt && !sleepEOC) || (m === -1 && sleepEOC) ? 'cur' : ''}">${l}</button>`).join('')}</div>
     <p style="margin:18px 0 0;font-size:12px;opacity:.5">Version ${APP_V}</p>`,
     el => el.onclick = e => { const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.view) { setView(b.dataset.view); settingsSheet(); return; }
-      if (b.dataset.silent) { silent = b.dataset.silent === '1'; store.set('silent', silent); applySilent(); if (silent) { follow = true; tick(true); } toast(silent ? 'Sound off. Press play and the page moves along; the speed button sets the pace.' : 'Sound on'); settingsSheet(); return; }
       if (b.dataset.fs) { const anchor = cur; store.set('fs', +b.dataset.fs); document.documentElement.style.setProperty('--fs', b.dataset.fs + 'px'); scrollToIdx(anchor, false); }
       if (b.dataset.sl != null) { const m = +b.dataset.sl; sleepEOC = m === -1; sleepAt = m > 0 ? Date.now() + m * 60000 : 0; tick(); $('#sheet').hidden = true; return; }
       settingsSheet(); });

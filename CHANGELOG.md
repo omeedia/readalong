@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.13.0 - 2026-12-08
+
+### Changed
+- **Scroll mode, like a teleprompter (app).** A **Listen | Scroll** switch sits on the player. In Scroll, play starts the page moving up at a steady words-per-minute pace (250 to start; the speed button cycles 150-500 wpm), with no sound and no moving highlight. Tap the page to pause or resume. Put a finger on it to hold it, drag to adjust, and it carries on from there when you let go. The back and forward buttons move a few lines, and the player shows time left at your pace. Your place keeps saving as you go, and switching to Listen picks up the audio at the line you're reading. This replaces the Silent option in the Aa menu.
+
 ## 0.12.1 - 2026-12-08
 
 ### Changed
