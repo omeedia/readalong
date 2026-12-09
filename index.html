@@ -152,6 +152,9 @@ body.silent{--onbg:transparent;--onink:inherit;--onhl:var(--hl);--onhl2:#d6e9ff}
 body.reflowing #text,body.reflowing #orig{opacity:0;transition:none}#text,#orig{transition:opacity .18s}
 #dock{position:fixed;left:0;right:0;bottom:auto;top:var(--vvh,100dvh);transform:translateY(-100%);z-index:5;background:var(--dock);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:10px 14px calc(env(safe-area-inset-bottom) + 10px)}
 .dk{max-width:560px;margin:0 auto}
+.tip{position:fixed;left:50%;transform:translateX(-50%);z-index:9;width:min(360px,calc(100vw - 32px));text-align:left;background:var(--ink);color:var(--bg);border-radius:16px;padding:12px 14px;font-size:14px;line-height:1.4;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.tip span{display:block;margin-top:6px;font-weight:600;opacity:.8}.tip.dock{top:calc(var(--vvh,100dvh) - 270px);transform:translate(-50%,-100%)}.tip.lib{bottom:calc(env(safe-area-inset-bottom) + 24px)}
+.tips{margin:0;padding-left:18px;color:var(--mute);font-size:14px;line-height:1.45}.tips li{margin:4px 0}.tips b{color:var(--ink);font-weight:600}
 .modes{display:flex;justify-content:center;gap:2px;margin:0 auto 8px;padding:2px;border-radius:16px;background:var(--btn);width:max-content}
 .modes button{min-height:30px;padding:0 16px;border-radius:14px;background:none;font-size:13px;font-weight:600;color:var(--mute)}
 .modes button[aria-pressed=true]{background:var(--bg);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
@@ -236,7 +239,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.13.1'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.13.2'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -755,6 +758,7 @@ function render(locals){
     const also = prog.slice(1);
     const shelves = [['Up next', 'new', upnext.slice(0, 20)],
       ['Magazines', 'mag', items.filter(isMag).sort((a, b) => (b.st.readAt || b.added || 0) - (a.st.readAt || a.added || 0))], ['Finished', 'done', items.filter(b => b.st.finished).sort(byRead)]];
+    if (upnext.length > 1) setTimeout(() => { if (!$('#lib').hidden && libView === 'home') tipOnce('hold', 'Press and hold a cover for options, or drag it to reorder <b>Up next</b>.', 'lib'); }, 1200);
     $('#shelves').innerHTML = (also.length ? `<div class="shelfh"><h2>Also reading<span>${also.length}</span></h2>${also.length > 3 ? '<button data-see="progress">See all</button>' : ''}</div>
       <ul class="alsolist">${also.slice(0, 3).map(b => `<li class="tile also" data-id="${esc(b.id)}" tabindex="0" aria-label="${esc(b.title)}"><div class="cov">${coverHTML(b)}</div>
         <div><b>${esc(shortTitle(b.title))}</b><div class="bar"><i style="width:${busy[b.id] != null ? busy[b.id] * 100 : b.st.pct}%"></i></div><small class="tag">${busy[b.id] != null ? 'Downloading ' + Math.round(busy[b.id] * 100) + '%' : b.stale ? 'Update ready · tap' : Math.round(b.st.pct) + '% · ' + fmt(b.duration - (b.st.p.t || 0)) + ' left'}</small></div></li>`).join('')}</ul>` : '') + shelves.filter(x => x[2].length).map(([name, f, list]) => `<div class="shelfh"><h2>${name}<span>${f === 'new' ? upnext.length : list.length}</span></h2><button data-see="${f}">See all</button></div>
@@ -1049,6 +1053,11 @@ function addHighlight(a, b){
   toast('Highlighted');
 }
 function removeHighlight(k){ const h = hlGet(bookId); if (h[k]) { h[k] = { ...h[k], del: true, at: Date.now() }; store.set('hl:' + bookId, h); paintHighlights(); pushHighlights(); } }
+/* a tip shown once, the first time something applies; tap it (or wait) to dismiss */
+function tipOnce(key, html, place){
+  if (store.get('tip:' + key)) return; store.set('tip:' + key, 1);
+  const t = document.createElement('button'); t.className = 'tip ' + (place || ''); t.innerHTML = html + '<span>Got it</span>';
+  t.onclick = () => t.remove(); document.body.append(t); setTimeout(() => t.remove(), 12000); }
 let toastT = 0; function toast(m){ let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.append(t); }
   t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 1600); }
 function bindReadingEvents(target){
@@ -1144,6 +1153,7 @@ function setMode(m){
   $('#rw').setAttribute('aria-label', mode === 'scroll' ? 'Back a few lines' : 'Back 15 seconds');
   $('#ff').setAttribute('aria-label', mode === 'scroll' ? 'Forward a few lines' : 'Next sentence');
   setPlayIcon(); if (mode === 'scroll') scrollInfo(lineIdx()); else tick(true);
+  if (mode === 'scroll') tipOnce('scroll', '<b>Scroll</b> moves the page at a steady pace. Tap a sentence to stop and mark your place; press play to carry on.', 'dock');
 }
 document.querySelector('.modes').onclick = e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); };
 // in Scroll, tapping a sentence marks it as your place (yellow), as when reading on your own; if the page is moving it stops there.
@@ -1245,6 +1255,11 @@ function settingsSheet(){
   sheet(`${B?.layout?.original ? `<h3>Layout</h3><div class="opts"><button data-view="clean" class="${view === 'clean' ? 'cur' : ''}">Clean</button><button data-view="original" class="${view === 'original' ? 'cur' : ''}">Original</button></div>` : ''}<h3>Text size</h3><div class="opts">${SIZES.map(s => `<button data-fs="${s}" class="${s === fs ? 'cur' : ''}" style="font-family:Literata,serif;font-size:${s - 3}px">Aa</button>`).join('')}</div>
     <h3>Sleep timer</h3><div class="opts">${[['Off', 0], ['15 min', 15], ['30 min', 30], ['45 min', 45], ['End of chapter', -1]].map(([l, m]) =>
       `<button data-sl="${m}" class="${(m === 0 && !sleepAt && !sleepEOC) || (m === -1 && sleepEOC) ? 'cur' : ''}">${l}</button>`).join('')}</div>
+    <h3>Tips</h3><ul class="tips">
+      <li><b>Scroll:</b> tap a sentence to stop and mark your place. Hold the page to pause and drag. Play resumes.</li>
+      <li><b>Highlights:</b> press and hold a sentence, tap more to extend, then Highlight or Share.</li>
+      <li><b>Library:</b> press and hold a cover for options, or drag it to reorder Up next.</li>
+    </ul>
     <p style="margin:18px 0 0;font-size:12px;opacity:.5">Version ${APP_V}</p>`,
     el => el.onclick = e => { const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.view) { setView(b.dataset.view); settingsSheet(); return; }

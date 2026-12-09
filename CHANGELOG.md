@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.13.2 - 2026-12-08
+
+### Added
+- **Tips (app).** The Aa menu ends with a short Tips list: Scroll gestures, how to highlight, and press-and-hold in the library. A one-time tip also appears the first time you switch to Scroll, and the first time Up next has more than one book. Each shows once per device.
+
 ## 0.13.1 - 2026-12-08
 
 ### Changed
