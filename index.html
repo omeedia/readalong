@@ -148,6 +148,8 @@ body.silent{--onbg:transparent;--onink:inherit;--onhl:var(--hl);--onhl2:#d6e9ff}
 .hlitem{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:start;border-top:1px solid var(--line);padding:10px 2px}
 .hlitem button.go{background:none;text-align:left;padding:4px 6px;font:400 16px/1.45 Literata,Georgia,serif;border-radius:8px}
 .hlitem small{display:block;color:var(--mute);font:12.5px/1.4 Inter,sans-serif;margin-bottom:3px}
+.acttoast{display:flex;align-items:center;gap:14px;max-width:calc(100vw - 32px);width:max-content;pointer-events:auto}
+.acttoast span{flex:1;min-width:0}.acttoast button{background:none;border:0;color:inherit;font:inherit;font-weight:700;padding:6px 2px;cursor:pointer;white-space:nowrap}
 .toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top) + 64px);z-index:8;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:14px;font-size:14px;font-weight:500;box-shadow:0 4px 18px rgba(0,0,0,.25)}
 body.reflowing #text,body.reflowing #orig{opacity:0;transition:none}#text,#orig{transition:opacity .18s}
 #dock{position:fixed;left:0;right:0;bottom:auto;top:var(--vvh,100dvh);transform:translateY(-100%);z-index:5;background:var(--dock);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:10px 14px calc(env(safe-area-inset-bottom) + 10px)}
@@ -239,7 +241,7 @@ const fmt = t => { t = Math.max(0, Math.floor(t)); const h = Math.floor(t/3600),
 const store = { get(k, d){ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
                 set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 const say = (m, err) => { $('#msg').textContent = m || ''; $('#msg').classList.toggle('err', !!err); };
-const APP_V = '0.13.2'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
+const APP_V = '0.14.0'; // semver; keep in step with V in sw.js and the top of CHANGELOG.md
 const idOf = (title, dur) => title + '|' + Math.floor(dur);
 /* "Title -- Author -- 2015 -- Publisher -- hash -- Source.epub" -> "Title" */
 const cleanTitle = t => String(t || '').replace(/\.(epub|readalong\.zip)$/i, '').split(/\s+--\s+/)[0].split('{')[0].replace(/_\s/g, ': ')
@@ -360,6 +362,11 @@ async function uploadEpub(file){
 
 /* ======================= position sync (Drive app data, private to this app) ======================= */
 let posFileId = null, pushTimer = 0;
+/* pos:<book> = your Place: { t, i (sentence), x (its opening words), n (edit count), at, dev }. Only deliberate actions move it
+   (playing, pausing, tapping a sentence, stopping Scroll, jumping). Merges go by n, which each edit raises past every copy it has
+   seen, so a device with a wrong clock can't win. Copies from before 0.14 have no n and are compared by time. */
+const DEV = store.get('dev') || (() => { const d = Math.random().toString(36).slice(2, 10); store.set('dev', d); return d; })();
+const newerPos = (a, b) => !b || (a.n != null && b.n != null ? (a.n - b.n || (a.at || 0) - (b.at || 0)) > 0 : (a.at || 0) > (b.at || 0));
 const allPos = () => { const o = {}; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.startsWith('pos:')) o[k.slice(4)] = store.get(k); } } catch {} return o; };
 async function pullPositions(){
   if (!token()) return;
@@ -367,7 +374,7 @@ async function pullPositions(){
     const r = await gj(API + '/files' + qs({ spaces: 'appDataFolder', q: "name = 'positions.json'", fields: 'files(id)' }));
     if (!r.files[0]) return; posFileId = r.files[0].id;
     const remote = await (await g(API + '/files/' + posFileId + '?alt=media')).json();
-    for (const [id, p] of Object.entries(remote || {})) { const l = store.get('pos:' + id); if (!l || (p.at || 0) > (l.at || 0)) store.set('pos:' + id, p); }
+    for (const [id, p] of Object.entries(remote || {})) { if (p && typeof p === 'object' && newerPos(p, store.get('pos:' + id))) store.set('pos:' + id, p); }
   } catch (e) { if (e.auth) noteSignedOut(); }
 }
 /* highlights: hl:<bookId> = { "s-e": {s, e, at, del} }, synced as highlights.json in Drive app data */
@@ -609,13 +616,14 @@ async function openBook(blob, opts = {}){
   const pulled = Promise.all([pullPositions(), pullHighlights()]), openedAt = Date.now();
   let late = false; await Promise.race([pulled, new Promise(r => setTimeout(() => { late = true; r(); }, 2500))]);
   const openedId = bookId;
-  pulled.then(() => { if (!late || bookId !== openedId) return; paintHighlights(); if (au.paused && userScrolledAt < openedAt && au.readyState >= 1) adoptRemotePos(); });
+  pulled.then(() => { if (!late || bookId !== openedId) return; paintHighlights(); if (au.paused && au.readyState >= 1) offerRemote(); });
   paintHighlights();
-  const t = store.get('pos:' + bookId, { t: 0 }).t || 0, i = idxAt(t);
+  const t = openingPlace(), i = idxAt(t);
   const seekTo = () => { au.currentTime = t; tick(true); switching = false; };
   au.readyState >= 1 ? seekTo() : au.addEventListener('loadedmetadata', seekTo, { once: true });
   mark(i, true); follow = true; readFrom = -1;
   requestAnimationFrame(() => scrollToIdx(i, false));
+  if (!late) setTimeout(() => { if (bookId === openedId) offerRemote(); }, 600);
   if (opts.save) saveBlob(bookId, blob, { title: B.title, author: B.author, duration: B.duration,
     cover: z['cover.jpg'] ? await z['cover.jpg'].arrayBuffer() : null }).catch(() => {});
   updateMeta(); tick(true);
@@ -824,7 +832,7 @@ function tileMenu(li){
   const title = li.getAttribute('aria-label')?.split(',')[0] || '';
   popMenu(li, title, ops, async op => {
     const id = li.dataset.id;
-    if (op === 'pin' || op === 'unpin') { const key = pinKey(li), p = store.get(key, { t: 0 }); store.set(key, { ...p, t: p.t || 0, at: Date.now(), pin: op === 'pin' ? Date.now() : 0 }); schedulePush(); render(window.__locals || []); toast(op === 'pin' ? 'Moved to the front of Up next' : 'Removed from the front');
+    if (op === 'pin' || op === 'unpin') { const key = pinKey(li), p = store.get(key, { t: 0 }); store.set(key, { ...p, t: p.t || 0, at: Date.now(), n: (p.n || 0) + 1, pin: op === 'pin' ? Date.now() : 0 }); schedulePush(); render(window.__locals || []); toast(op === 'pin' ? 'Moved to the front of Up next' : 'Removed from the front');
       if (op === 'pin' && li.dataset.wid && !li.dataset.first) tileMenu.convNext(li); }
     if (op === 'rmdl') { await delLocal(id).catch(() => {}); refresh(); toast('Download removed. The book stays in your library.'); }
   }); }
@@ -1035,7 +1043,7 @@ addEventListener('resize', onResize); addEventListener('orientationchange', onRe
 addEventListener('scroll', () => { if (!B || $('#reader').hidden || !au.paused || Date.now() - userScrolledAt > 2500 || Date.now() < lockUntil) return;
   if (readFrom >= 0) setCls(readFrom, 'from', false); readFrom = firstVisible();
   clearTimeout(fromT); if (Math.abs(readFrom - cur) > 2) { const i = readFrom; fromT = setTimeout(() => { if (readFrom === i) setCls(i, 'from', true); }, 30000); /* underline only after 30 s without scrolling, so it doesn't distract while reading */ $('#play').setAttribute('aria-label', 'Play from here'); } else readFrom = -1;
-  savePos(starts[readFrom >= 0 ? readFrom : cur]); }, { passive: true });
+  /* looking around doesn't move your Place; only play, a tap or a jump does */ }, { passive: true });
 $('#back').onclick = () => { follow = true; $('#back').hidden = true; scrollToIdx(cur, true); };
 /* ---------- highlights: long-press a sentence, tap more to extend, then Highlight ---------- */
 let sel = null, pressT = 0, pressXY = null, justPressed = false;
@@ -1058,8 +1066,14 @@ function tipOnce(key, html, place){
   if (store.get('tip:' + key)) return; store.set('tip:' + key, 1);
   const t = document.createElement('button'); t.className = 'tip ' + (place || ''); t.innerHTML = html + '<span>Got it</span>';
   t.onclick = () => t.remove(); document.body.append(t); setTimeout(() => t.remove(), 12000); }
-let toastT = 0; function toast(m){ let t = $('.toast'); if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.append(t); }
+let toastT = 0; function toast(m){ let t = $('.toast:not(.acttoast)'); if (!t) { t = document.createElement('div'); t.className = 'toast'; document.body.append(t); }
   t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 1600); }
+// a toast with buttons (Jump / Stay, Undo); stays until tapped or timed out
+let actT = 0; function actToast(html, acts, ms, onTimeout){ $('.acttoast')?.remove(); clearTimeout(actT);
+  const t = document.createElement('div'); t.className = 'toast acttoast'; t.setAttribute('role', 'status');
+  t.innerHTML = '<span>' + html + '</span>' + acts.map(([l], k) => `<button data-k="${k}">${l}</button>`).join('');
+  t.onclick = e => { const b = e.target.closest('[data-k]'); if (!b) return; clearTimeout(actT); t.remove(); acts[+b.dataset.k][1](); };
+  document.body.append(t); actT = setTimeout(() => { t.remove(); onTimeout?.(); }, ms || 6000); }
 function bindReadingEvents(target){
 target.addEventListener('touchstart', e => { const sp = e.target.closest('span[data-i]'); if (!sp || sel) return;
   pressXY = [e.touches[0].clientX, e.touches[0].clientY];
@@ -1094,7 +1108,7 @@ function hlSheet(){
       if (e.target.closest('#hlcopy')) { const out = cleanTitle(B.title) + (B.author ? ' - ' + cleanAuthor(B.author) : '') + '\n\n' + items.map(([, h]) => '"' + textOf(h) + '"\n- ' + (B.chapters[chOf[h.s]]?.title || '')).join('\n\n');
         try { await navigator.clipboard.writeText(out); toast('Copied ' + items.length + ' highlights'); } catch { toast('Copy failed'); } return; }
       const go = e.target.closest('[data-s]'); if (!go) return; const i = +go.dataset.s;
-      $('#sheet').hidden = true; clearFrom(); au.currentTime = starts[i] + 0.01; follow = true; mark(i, true); scrollToIdx(i, false); savePos(starts[i]); tick(); });
+      $('#sheet').hidden = true; jumpTo(starts[i] + 0.01); });
 }
 let fromT = 0; const clearFrom = () => { clearTimeout(fromT); if (readFrom >= 0) setCls(readFrom, 'from', false); readFrom = -1; $('#play').setAttribute('aria-label', au.paused ? 'Play' : 'Pause'); };
 
@@ -1182,14 +1196,57 @@ au.onplay = au.onpause = () => { if (mode === 'scroll' && !au.paused) setMode('l
   if ('mediaSession' in navigator) navigator.mediaSession.playbackState = au.paused ? 'paused' : 'playing';
   savePos(au.currentTime); if (au.paused) pushPositions(); else loop(); keepAwake(); };
 au.onended = () => { savePos(au.currentTime); pushPositions(); };
-function adoptRemotePos(){
-  const p = store.get('pos:' + bookId); if (!p || Math.abs((p.t || 0) - au.currentTime) < 2) return;
-  const i = idxAt(p.t); au.currentTime = p.t; clearFrom(); mark(i, true); follow = true; scrollToIdx(i, false); tick(true);
-  toast('Moved to where you left off');
+/* where a saved Place lands in this copy of the book: its sentence, found again by its opening words if the book was updated */
+function placeT(p){
+  if (!p) return 0; const t = p.t || 0;
+  if (!p.x) return t;
+  const ok = k => S[k] && S[k].t.startsWith(p.x);
+  if (Number.isInteger(p.i) && ok(p.i)) return t >= S[p.i].s && t <= S[p.i].e + 1 ? t : starts[p.i];
+  const near = Number.isInteger(p.i) ? p.i : idxAt(t);
+  for (let d = 1; near - d >= 0 || near + d < S.length; d++) { if (ok(near - d)) return starts[near - d]; if (ok(near + d)) return starts[near + d]; }
+  return t;
 }
-function savePos(t){ if (!B || switching || t == null || isNaN(t)) return;
-  const prev = store.get('pos:' + bookId); if (prev && Math.abs((prev.t || 0) - t) < 1) return;
-  store.set('pos:' + bookId, { t, at: Date.now() }); lastSave = Date.now(); schedulePush(); }
+// the synced Place was last written by another device (merging already kept the newest), or, for pre-0.14 copies, is newer by time
+const fromElsewhere = (p, m) => !!p && (p.dev ? p.dev !== DEV : !!m && (p.at || 0) > (m.at || 0));
+// open where you last were on this device; a newer Place from another device is offered, not forced
+function openingPlace(){
+  const p = store.get('pos:' + bookId), m = store.get('mine:' + bookId);
+  return fromElsewhere(p, m) && m ? placeT(m) : placeT(p);
+}
+function offerRemote(){
+  if (!B || !au.paused || scrolling) return;
+  const p = store.get('pos:' + bookId), m = store.get('mine:' + bookId);
+  if (!fromElsewhere(p, m) || store.get('ack:' + bookId) === p.at) return;
+  const t = placeT(p), i = idxAt(t);
+  if (Math.abs(i - Math.max(cur, 0)) <= 1) { store.set('ack:' + bookId, p.at); return; }
+  const id = bookId;
+  actToast('Newer place from another device · ' + esc(B.chapters[chOf[i]]?.title || 'Chapter ' + ((chOf[i] ?? 0) + 1)) + (p.at ? ' · ' + ago(p.at) : ''),
+    [['Jump', () => { if (bookId !== id) return; store.set('ack:' + id, p.at); jumpTo(t); }],
+     ['Stay', () => { if (bookId !== id) return; store.set('ack:' + id, p.at); savePos(au.currentTime, true); pushPositions(); }]], 15000,
+    () => store.set('ack:' + id, p.at));
+}
+const ago = at => { const m = Math.round((Date.now() - at) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+// move to t, mark it as your Place, and offer Undo back to where you were
+function jumpTo(t, scrolled){
+  const back = au.currentTime, id = bookId;
+  goTo(t, scrolled);
+  if (Math.abs(idxAt(back) - idxAt(t)) > 1) actToast('Moved', [['Undo', () => { if (bookId === id) goTo(back); }]], 6000);
+}
+function goTo(t, scrolled){
+  if (scrolling) stopScroll(); const i = idxAt(t);
+  au.currentTime = t; clearFrom(); follow = true; $('#back').hidden = true; mark(i, true);
+  if (!scrolled) scrollToIdx(i, false);
+  if (mode === 'scroll') scrollInfo(i); else tick();
+  savePos(t, true); pushPositions();
+}
+// record your Place. Passive saves (closing the app, pausing) only write when this device actually moved,
+// so opening a book never overwrites a newer Place from another device.
+function savePos(t, force){ if (!B || switching || t == null || isNaN(t)) return;
+  const prev = store.get('pos:' + bookId) || {}, mine = store.get('mine:' + bookId) || prev;
+  if (!force && mine.t != null && Math.abs(mine.t - t) < 1) return;
+  const i = idxAt(t), x = (S[i]?.t || '').slice(0, 48), at = Date.now();
+  store.set('pos:' + bookId, { ...prev, t, i, x, at, n: (prev.n || 0) + 1, dev: DEV });
+  store.set('mine:' + bookId, { t, i, x, at }); lastSave = at; schedulePush(); }
 
 let dragging = false;
 $('#seek').addEventListener('input', () => { dragging = true; const c = chOf[cur] ?? 0, t = chStart(c) + ($('#seek').value / 1000) * (chEnd(c) - chStart(c)); $('#tA').textContent = fmt(t - chStart(c)); });
@@ -1220,7 +1277,7 @@ function glide(){
 }
 let raf = 0; function loop(){ cancelAnimationFrame(raf); const f = () => { tick(); glide(); if (!au.paused && !document.hidden) raf = requestAnimationFrame(f); }; raf = requestAnimationFrame(f); }
 au.ontimeupdate = () => { if (document.hidden) tick(); };
-document.addEventListener('visibilitychange', () => { if (document.hidden) { if (B) { savePos(au.currentTime); pushPositions(); } } else if (B && !$('#reader').hidden) { tick(true); if (!au.paused) loop(); else pullPositions().then(() => { if (au.paused) adoptRemotePos(); }); } else if (!$('#lib').hidden) refresh(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { if (B) { savePos(au.currentTime); pushPositions(); } } else if (B && !$('#reader').hidden) { tick(true); if (!au.paused) loop(); else pullPositions().then(() => { if (au.paused) offerRemote(); }); } else if (!$('#lib').hidden) refresh(); });
 addEventListener('pagehide', () => { if (B) { savePos(au.currentTime); pushPositions(); } });
 
 function updateMeta(){
@@ -1247,8 +1304,7 @@ $('#chbtn').onclick = () => { const cc = chOf[cur] ?? 0;
   sheet('<h3>' + esc(cleanTitle(B.title)) + '</h3><div class="list">' + B.chapters.map((c, i) => `<button data-c="${i}" class="${i === cc ? 'cur' : ''}"><span>${esc(c.title)}</span><small>${fmt(chEnd(i) - c.start)}</small></button>`).join('') + '</div>',
     el => { el.querySelector('.cur')?.scrollIntoView({ block: 'center' });
       el.onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const c = +b.dataset.c;
-        au.currentTime = chStart(c) + 0.01; clearFrom(); follow = true; $('#sheet').hidden = true; mark(idxAt(chStart(c) + 0.01), true);
-        chapterEl(c).scrollIntoView(); scrollBy(0, -$('#top').offsetHeight - 10); savePos(chStart(c)); tick(); }; }); };
+        $('#sheet').hidden = true; chapterEl(c).scrollIntoView(); scrollBy(0, -$('#top').offsetHeight - 10); jumpTo(chStart(c) + 0.01, true); }; }); };
 const SIZES = [17, 19, 20, 22, 25];
 function settingsSheet(){
   const fs = store.get('fs', 20);

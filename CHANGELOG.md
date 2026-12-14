@@ -2,6 +2,16 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.14.0 - 2026-12-13
+
+### Changed
+- **Your place only moves when you mean it to (app).** Playing, pausing, tapping a sentence, stopping Scroll, or jumping to a chapter or highlight sets your place. Scrolling around to look back at something no longer moves it, so closing the app after browsing brings you back to where you were reading.
+- **Another device's place is offered, not forced (app).** If you read further on another device, the book opens where you left it on this one and asks: "Newer place from another device · chapter · when", with **Jump** or **Stay**. Choosing Stay keeps this spot for every device.
+- **Undo after a jump (app).** Jumping to a chapter, a highlight or another device's place shows **Undo** for a few seconds.
+
+### Fixed
+- **Places survive book updates and clock differences (app).** Your place is remembered by its sentence, so it still lands correctly after a book is updated with pictures or a new layout. Devices no longer compare clocks to decide which place is newest, so a device with the wrong time can't overwrite your place. Places saved before this version carry over.
+
 ## 0.13.2 - 2026-12-08
 
 ### Added
