@@ -2,6 +2,11 @@
 
 What changed for people using ReadAlong, newest first. Versions follow [semantic versioning](https://semver.org): the minor number goes up for new features or noticeable changes, the patch number for fixes only. The version shows at the bottom of the **Aa** menu. "Converter" changes reach a Mac through auto-update (within about 5 minutes) or by rerunning the install command. "App" changes arrive the next time the app is opened.
 
+## 0.16.0 - 2026-12-30
+
+### Changed
+- **Flatter Home Screen icon, made to follow your icon style (app).** The icon is now a white book on one flat green, with no shading. iOS makes its own dark, clear and tinted versions of an icon, and a flat background should help it do that cleanly. It replaces the separate light and dark icons. To get it, remove ReadAlong from your Home Screen and add it again from Safari; you'll sign in and download books again, and your place and highlights sync back.
+
 ## 0.15.1 - 2026-12-30
 
 ### Fixed
